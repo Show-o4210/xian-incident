@@ -5,7 +5,7 @@ import sys
 import time
 import math
 import ctypes
-from ctypes.wintypes import POINT
+from ctypes.wintypes import POINT, MSG
 from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor
 
@@ -113,7 +113,8 @@ def match_all(chars, mode, evidence=None, rejected=None):
                     if i in taken or (i-j)*side <= 0:
                         continue
                     d = math.hypot(a[1]-b[1],a[2]-b[2])
-                    if d > 900 or abs(i-j)>100:
+                    # A real adjacent pair may span distant columns to complete a name.
+                    if tier != 2 and (d > 900 or abs(i-j)>100):
                         continue
                     tight = abs(i-j)==1 and adjacent(a,b)
                     if tier < 2 and not tight:
@@ -123,17 +124,22 @@ def match_all(chars, mode, evidence=None, rejected=None):
                     choices.append((d+cost*55,i,tight,cost))
             if not all(sides):
                 continue
-            for left in sides[0]:
-                for right in sides[1]:
-                    tight = left[2]+right[2]
-                    costs = (left[3],penalty,right[3])
-                    if tier == 0 and any(costs):
-                        continue
-                    if tier == 1 and max(costs)>1:
-                        continue
-                    if tier == 2 and not tight:
-                        continue
-                    options.append((-tight,left[0]+right[0]+penalty*55,left[1],j,right[1]))
+            if tier == 2:
+                # Avoid the Cartesian product of two lists of distant characters.
+                pairs = [(a,b) for a in sides[0] if a[2] for b in sides[1]]
+                pairs.extend((a,b) for b in sides[1] if b[2] for a in sides[0] if not a[2])
+            else:
+                pairs = ((a,b) for a in sides[0] for b in sides[1])
+            for left,right in pairs:
+                tight = left[2]+right[2]
+                costs = (left[3],penalty,right[3])
+                if tier == 0 and any(costs):
+                    continue
+                if tier == 1 and max(costs)>1:
+                    continue
+                if tier == 2 and not tight:
+                    continue
+                options.append((-tight,left[0]+right[0]+penalty*55,left[1],j,right[1]))
         for _,_,i,j,k in sorted(options):
             if not taken.intersection((i,j,k)):
                 locked.append([chars[i],chars[j],chars[k]])
@@ -318,34 +324,58 @@ def merge_readings(readings):
     return sorted(paths,key=lambda p:(p[1][2],p[1][1]))
 
 
-def fused_words(batches):
-    # Only combine literal glyphs with consistent baseline, size and spacing.
+def fused_words(batches,mode=0):
+    # Align real observations by position, independent of OCR word/line boundaries.
     columns = [[],[],[]]
     for chars in batches:
         for a in chars:
-            if a[0] in TARGET:
-                col = columns[TARGET.index(a[0])]
-                if not any(same_spot(a,b) for b in col):
-                    col.append(a)
+            c = a[0]
+            if c in TARGET:
+                k = TARGET.index(c)
+            elif mode and c in FAMILIAR and sound(c) in SOUNDS:
+                k = SOUNDS.index(sound(c))
+            else:
+                continue
+            col = columns[k]
+            hit = next((i for i,b in enumerate(col) if same_spot(a,b)),None)
+            if hit is None:
+                col.append(a)
+            elif c == TARGET[k] and col[hit][0] != c:
+                col[hit] = a
+
+    def aligned(left,right,steps):
+        h = max(left[3],right[3])
+        gap = (right[1]-left[1])/steps
+        return (min(left[3],right[3]) >= .65*h and
+                abs(left[2]-right[2]) < .32*h and .60*h <= gap <= 1.45*h)
+
     words,regions = [],[]
+    def retry(x,y,h):
+        if not any(l <= x <= r and t <= y <= b for l,t,r,b in regions):
+            regions.append(tuple(round(v) for v in
+                           (x-5*h,y-1.25*h,x+5*h,y+1.25*h)))
+
     for b in columns[1]:
         ends = []
         for side in (-1,1):
             choices = []
             for a in columns[1+side]:
-                h = max(b[3],a[3])
-                gap = (a[1]-b[1])*side
-                if (min(b[3],a[3]) >= .65*h and abs(a[2]-b[2]) < .32*h
-                        and .56*h <= gap <= 1.45*h):
-                    choices.append((abs(gap-h)+abs(a[2]-b[2]),a))
+                left,right = (a,b) if side < 0 else (b,a)
+                if aligned(left,right,1):
+                    gap = abs(a[1]-b[1])
+                    choices.append((abs(gap-b[3])+abs(a[2]-b[2]),a))
             ends.append(min(choices)[1] if choices else None)
         if all(ends):
             words.append([(a[0],a[1],a[2],a[3],0,a[5],i)
                           for i,a in enumerate((ends[0],b,ends[1]))])
         elif any(ends):
-            h = b[3]
-            regions.append(tuple(round(v) for v in
-                           (b[1]-6*h,b[2]-1.2*h,b[1]+6*h,b[2]+1.2*h)))
+            retry(b[1],b[2],b[3])
+
+    # Missing middle: use both flanks to request a fresh crop, never infer a glyph.
+    for a in columns[0]:
+        for c in columns[2]:
+            if aligned(a,c,2) and not any(same_spot(a,p[0]) and same_spot(c,p[2]) for p in words):
+                retry((a[1]+c[1])/2,(a[2]+c[2])/2,max(a[3],c[3]))
     return words,regions
 
 
@@ -353,25 +383,30 @@ def read_screen(im,mode,cancel,notify):
     readings,batches,labels = Readings(),[],[]
     green = im.getchannel('G')
     for label,source,scale in [('原图 1×',im,1),('原图 1.5×',im,1.5),
-                               ('绿色通道 1.5×',green,1.5)]:
+                               ('绿色通道 1.5×',green,1.5),('缩小 0.65×',im,.65)]:
         notify('正在识别 · '+label)
         chars = asyncio.run(recognize(source,scale))
         if cancel.is_set():
             return []
         batches.append(chars)
         labels.append(label)
-    words,regions = fused_words(batches)
+    words,regions = fused_words(batches,mode)
     if regions:
         notify('局部复查中…')
         for x,y,r,b in regions[:8]:
             if cancel.is_set():
                 return []
             x,y = max(0,x),max(0,y)
-            crop = green.crop((x,y,min(r,im.width),min(b,im.height)))
-            local = asyncio.run(recognize(crop,2))
-            labels.append("局部复查 2×")
-            batches.append([(c,u+x,v+y,h,row,w,i) for c,u,v,h,row,w,i in local])
-        words,_ = fused_words(batches)
+            area = (x,y,min(r,im.width),min(b,im.height))
+            # Normalize big display text as well as enlarging small print.
+            zoom = min(3,max(.4,80/(b-y)))
+            for label,source,scale in [('局部原图',im,zoom),('局部绿色通道',green,2)]:
+                if cancel.is_set():
+                    return []
+                local = asyncio.run(recognize(source.crop(area),scale))
+                labels.append(f"{label} {scale:.2f}×")
+                batches.append([(c,u+x,v+y,h,row,w,i) for c,u,v,h,row,w,i in local])
+        words,_ = fused_words(batches,mode)
     for label,chars in zip(labels,batches):
         readings.record(label,chars)
     for label,chars in zip(labels,batches):
@@ -386,8 +421,8 @@ def read_screen(im,mode,cancel,notify):
         readings.append((score,label,paths,candidates,raw))
     readings.sort(key=lambda e:(-len(e[2]),e[0]))
     if words:
-        readings.append((0,'跨遍对齐及局部复查',words,list(TARGET),
-                         '仅合并位置、字号和间距相符的原字'))
+        readings.append((0,'跨遍对齐及局部复查',words,[''.join(dict.fromkeys(p[i][0] for p in words)) for i in range(3)],
+                         '按位置、字号和间距合并原字或常用同音字'))
     return readings
 
 
@@ -551,6 +586,216 @@ class Overlay(QWidget):
         p.end()
 
 
+def frozen_scan(im, mode, cancel, notify):
+    start = time.monotonic()
+    readings = read_screen(im,mode,cancel,notify)
+    return im,readings,time.monotonic()-start
+
+
+class FrozenView(QWidget):
+    dismissed = Signal()
+
+    def __init__(self):
+        super().__init__(None,Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.setWindowTitle('西安事变 · 冻结搜查')
+        self.bar = QWidget(self)
+        self.bar.setStyleSheet("""
+            QWidget {background:#161d28;color:white;font:10pt 'Microsoft YaHei UI';border-radius:8px}
+            QPushButton {background:#354358;padding:6px 10px}
+            QPushButton:hover {background:#536988}
+        """)
+        layout = QHBoxLayout(self.bar)
+        self.label = QLabel()
+        layout.addWidget(self.label)
+        for title,action in [('←',lambda:self.step(-1)),('→',lambda:self.step(1)),
+                             ('全部',self.all_groups),('显隐 Space',self.toggle_ink),
+                             ('退出 Esc',self.close)]:
+            button = QPushButton(title)
+            button.setFocusPolicy(Qt.NoFocus)
+            button.clicked.connect(action)
+            layout.addWidget(button)
+
+    def open_frame(self,im,mode):
+        self.mode = mode
+        self.groups = []
+        self.current = None
+        self.ink = True
+        raw = im.tobytes()
+        self.frame = QPixmap.fromImage(QImage(raw,*im.size,im.width*3,QImage.Format_RGB888))
+        self.setGeometry(QApplication.primaryScreen().geometry())
+        self.showFullScreen()
+        self.raise_()
+        self.activateWindow()
+        self.message('正在识别…')
+
+    def message(self,text):
+        self.label.setText(f'  冻结搜查   /   {self.mode}   ·   {text}  ')
+        self.bar.adjustSize()
+        self.bar.move((self.width()-self.bar.width())//2,16)
+
+    def step(self,direction):
+        if self.groups:
+            if self.current is None:
+                self.current = 0 if direction>0 else len(self.groups)-1
+            else:
+                self.current = (self.current+direction)%len(self.groups)
+            self.ink = True
+            boxes = self.groups[self.current][1]
+            self.message(f'{self.current+1} / {len(self.groups)}   '+' → '.join(c for c,_ in boxes))
+            self.update()
+
+    def all_groups(self):
+        if self.groups:
+            self.current = None
+            self.ink = True
+            self.message(f'命中 {len(self.groups)} 组')
+            self.update()
+
+    def toggle_ink(self):
+        self.ink = not self.ink
+        self.update()
+
+    def keyPressEvent(self,event):
+        actions = {Qt.Key_Escape:self.close,Qt.Key_Space:self.toggle_ink,
+                   Qt.Key_Left:lambda:self.step(-1),Qt.Key_Right:lambda:self.step(1),
+                   Qt.Key_A:self.all_groups}
+        action = actions.get(event.key())
+        if action:
+            action()
+        else:
+            super().keyPressEvent(event)
+
+    def mousePressEvent(self,event):
+        # Move the controls away from any words underneath them.
+        if event.button()==Qt.LeftButton:
+            y = self.height()-self.bar.height()-16 if self.bar.y()==16 else 16
+            self.bar.move(self.bar.x(),y)
+        elif event.button()==Qt.RightButton:
+            self.close()
+
+    def paintEvent(self,event):
+        p = QPainter(self)
+        # OCR uses physical pixels. Keep native screen captures pixel-perfect,
+        # including fractional desktop scaling and rounded logical widths.
+        ratio = self.devicePixelRatioF()
+        w,h = self.frame.width(),self.frame.height()
+        native = abs(self.width()*ratio-w)<=1 and abs(self.height()*ratio-h)<=1
+        scale = 1/ratio if native else min(self.width()/w,self.height()/h)
+        p.fillRect(self.rect(),Qt.black)
+        if not native:
+            p.translate((self.width()-w*scale)/2,(self.height()-h*scale)/2)
+        p.drawPixmap(QRectF(0,0,w*scale,h*scale),self.frame,QRectF(self.frame.rect()))
+        if self.ink:
+            groups = self.groups if self.current is None else [self.groups[self.current]]
+            draw(p,groups,scale)
+        p.end()
+
+    def closeEvent(self,event):
+        self.groups = []
+        self.frame = QPixmap()
+        self.dismissed.emit()
+        event.accept()
+
+
+class CaptureBar(QWidget):
+    """Compact controls. Monitor owns all capture state and worker jobs."""
+    def __init__(self, monitor):
+        super().__init__(None,Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
+        self.monitor = monitor
+        self.setWindowTitle('西安事变 · 抓捕控制')
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setStyleSheet("""
+            QLabel, QPushButton {font: 13px 'Microsoft YaHei UI'; color:#e6edf6;
+                                  background:transparent; border:0; padding:0}
+            QLabel#name {font-weight:700; color:#f6f8fc}
+            QPushButton {border-radius:7px; padding:0 8px}
+            QPushButton:hover {background:#354050}
+            QPushButton#capture {background:#abf5d0; color:#122f27; font-weight:700}
+            QPushButton#capture:hover {background:#cdfde6}
+            QPushButton#capture:checked {background:#ffb6a8; color:#521f1e}
+            QPushButton#exit {font:20px 'Segoe UI';color:#b3bfce}
+            QPushButton#exit:hover {background:#ae3949; color:white}
+            QPushButton:pressed {padding-top:2px}
+        """)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(33,6,6,6)
+        layout.setSpacing(3)
+        name = QLabel('西安事变')
+        name.setObjectName('name')
+        name.setAttribute(Qt.WA_TransparentForMouseEvents)
+        layout.addWidget(name)
+        layout.addSpacing(7)
+        self.setCursor(Qt.SizeAllCursor)
+
+        def button(text,tip,callback,style=''):
+            b = QPushButton(text)
+            b.setObjectName(style)
+            b.setToolTip(tip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setFixedHeight(30)
+            b.setFocusPolicy(Qt.NoFocus)
+            b.clicked.connect(callback)
+            layout.addWidget(b)
+            return b
+
+        self.switch = button('开始抓捕','开启或暂停实时监控',self.toggle,'capture')
+        self.switch.setFixedWidth(78)
+        self.switch.setCheckable(True)
+        self.freeze = button('冻结',monitor.freeze.toolTip(),monitor.freeze_now)
+        self.details = button('详情','查看识别记录、切换模式和调整冷却',self.toggle_details)
+        self.exit_button = button('×','退出西安事变',self.close,'exit')
+        self.exit_button.setFixedWidth(28)
+        self.setFixedSize(layout.sizeHint())
+        desktop = QApplication.primaryScreen().availableGeometry()
+        self.move(desktop.right()-self.width()-18,desktop.top()+20)
+        monitor.run.toggled.connect(self.sync)
+        monitor.mode.currentIndexChanged.connect(self.sync)
+        self.sync()
+
+    def sync(self,*args):
+        on = self.monitor.run.isChecked()
+        self.switch.setChecked(on)
+        self.switch.setText('暂停抓捕' if on else '开始抓捕')
+        self.setToolTip('拖动调整位置  ·  '+self.monitor.mode.currentText()+'模式')
+        self.update()
+
+    def toggle(self):
+        self.monitor.run.setChecked(not self.monitor.run.isChecked())
+        self.sync()
+
+    def toggle_details(self):
+        m = self.monitor
+        if m.isVisible() and not m.isMinimized():
+            m.hide()
+        else:
+            m.showNormal()
+            m.raise_()
+            m.activateWindow()
+            QTimer.singleShot(0,m.fit)
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            self.windowHandle().startSystemMove()
+
+    def paintEvent(self,event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor('#465160'),1))
+        p.setBrush(QColor('#161d28'))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5,.5,-.5,-.5),12,12)
+        color = QColor('#72efb2' if self.monitor.run.isChecked() else '#9baabc')
+        p.setPen(QPen(color,1.6))
+        p.drawEllipse(QPointF(18,21),7,7)
+        p.setBrush(color)
+        p.drawEllipse(QPointF(18,21),2,2)
+        p.end()
+
+    def closeEvent(self,event):
+        self.monitor.shutdown()
+        event.accept()
+
+
 class Monitor(QWidget):
     progress = Signal(str)
 
@@ -605,6 +850,15 @@ class Monitor(QWidget):
         split.addWidget(self.text)
         split.setSizes([620,340])
         self.overlay = Overlay()
+        self.frozen = FrozenView()
+        self.frozen.dismissed.connect(self.unfreeze)
+        self.hotkey = ctypes.windll.user32.RegisterHotKey(
+            ctypes.c_void_p(int(self.winId())),0x5849,0x4003,ord('F'))
+        self.freeze = QPushButton('冻结搜查  Ctrl+Alt+F' if self.hotkey else '冻结搜查')
+        self.freeze.setToolTip('立即锁定主屏，按 Esc 返回' if self.hotkey else '快捷键被占用，请点击按钮')
+        self.freeze.setStyleSheet('background:#176351')
+        self.freeze.clicked.connect(self.freeze_now)
+        bar.insertWidget(3,self.freeze)
         self.last_boxes = []
         self.overlay.finished.connect(self.after_show)
         self.replay.clicked.connect(lambda: self.play(self.last_boxes))
@@ -618,14 +872,69 @@ class Monitor(QWidget):
         self.once.clicked.connect(self.single)
         self.mode.currentIndexChanged.connect(self.reset_frame)
         self.zoom.toggled.connect(self.fit)
-        quitbtn.clicked.connect(self.close)
+        self.closing = False
+        self.panel = CaptureBar(self)
+        quitbtn.clicked.connect(self.panel.close)
         self.timer = QTimer(self,interval=100)
         self.timer.timeout.connect(self.poll)
         self.timer.start()
 
+    def start_panel(self):
+        self.panel.show()
+        for window in (self,self.panel):
+            if not ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(int(window.winId())),0x11):
+                self.hit.setText('窗口无法排除，请避开待识别区域')
+                self.panel.details.setText('详情 !')
+
+    def nativeEvent(self,event_type,message):
+        msg = MSG.from_address(int(message))
+        if msg.message == 0x0312 and msg.wParam == 0x5849:  # WM_HOTKEY
+            self.freeze_now()
+            return True,0
+        return super().nativeEvent(event_type,message)
+
+    def freeze_now(self):
+        if self.frozen.isVisible():
+            self.frozen.close()
+            return
+        if self.overlay.isVisible():
+            self.overlay.stop()
+            ctypes.windll.dwmapi.DwmFlush()
+        try:
+            im = capture()
+        except Exception as exc:
+            self.status.setText('截屏失败')
+            self.text.setPlainText(str(exc))
+            return
+        self.cancel.set()
+        if self.job:
+            self.job.cancel()
+        self.cancel = Event()
+        self.automatic = False
+        self.panel.hide()
+        self.frozen.open_frame(im,self.mode.currentText())
+        self.job = self.pool.submit(frozen_scan,im,self.mode.currentIndex(),
+                                    self.cancel,self.progress.emit)
+        self.controls()
+
+    def unfreeze(self):
+        if self.closing:
+            return
+        self.panel.show()
+        self.cancel.set()
+        if self.job:
+            self.job.cancel()
+            self.job = None
+        self.due = time.monotonic()+.4
+        self.previous = None
+        self.status.setText('监控中' if self.run.isChecked() else '已退出冻结')
+        QTimer.singleShot(0,self.controls)
+
     def show_progress(self,message):
         if self.job and not self.cancel.is_set():
             self.status.setText(message)
+            if self.frozen.isVisible():
+                self.frozen.message(message)
 
     def reset_frame(self):
         self.previous = None
@@ -633,6 +942,11 @@ class Monitor(QWidget):
         self.due = 0
 
     def controls(self):
+        frozen = self.frozen.isVisible()
+        for widget in (self.freeze,self.mode,self.once,self.run,self.replay):
+            widget.setEnabled(not frozen)
+        if frozen:
+            return
         ready = self.job is None and not self.overlay.isVisible()
         self.mode.setEnabled(ready)
         self.once.setEnabled(not self.run.isChecked() and not self.overlay.isVisible())
@@ -650,8 +964,11 @@ class Monitor(QWidget):
         self.controls()
 
     def toggle(self,on):
-        if not on:
+        if self.job:
+            # Detach a cancelled scan so rapid off/on works even during OCR.
             self.cancel.set()
+            self.job.cancel()
+            self.job = None
         self.run.setText('暂停监控' if on else '开始监控')
         self.reset_frame()
         if self.overlay.isVisible():
@@ -692,6 +1009,8 @@ class Monitor(QWidget):
     def poll(self):
         now = time.monotonic()
         if not self.job:
+            if self.frozen.isVisible():
+                return
             if self.run.isChecked() and now >= self.due and not self.overlay.isVisible():
                 self.submit()
             return
@@ -706,6 +1025,8 @@ class Monitor(QWidget):
             data = job.result()
         except Exception as exc:
             self.run.setChecked(False)
+            if self.frozen.isVisible():
+                self.frozen.message('识别失败，按 Esc 查看详情')
             self.status.setText('识别失败')
             self.text.setPlainText(str(exc))
             return
@@ -733,6 +1054,12 @@ class Monitor(QWidget):
         draw(painter,colored,1)
         painter.end()
         self.fit()
+        if self.frozen.isVisible():
+            self.last_boxes = colored
+            self.frozen.groups = colored
+            self.frozen.message(f'命中 {len(groups)} 组')
+            self.frozen.update()
+            return
         if groups:
             self.last_boxes = colored
             self.previous = None
@@ -752,21 +1079,55 @@ class Monitor(QWidget):
             self.controls()
 
     def closeEvent(self,event):
+        if not self.panel.isVisible() and not self.frozen.isVisible():
+            self.shutdown()
+        event.accept()
+
+    def shutdown(self):
+        if self.closing:
+            return
+        self.closing = True
         self.timer.stop()
         self.cancel.set()
+        if self.hotkey:
+            ctypes.windll.user32.UnregisterHotKey(ctypes.c_void_p(int(self.winId())),0x5849)
+        self.frozen.close()
         self.overlay.close()
         QApplication.quit()
+
+
+def self_test(app):
+    """Exercise the packaged GUI and Chinese OCR without capturing the desktop."""
+    from PIL import ImageDraw, ImageFont
+    import os
+    monitor = Monitor()
+    try:
+        monitor.start_panel()
+        app.processEvents()
+        if not monitor.panel.isVisible() or monitor.run.isChecked():
+            return 2
+        sample = Image.new('RGB',(950,160),'white')
+        font = ImageFont.truetype(os.path.join(os.environ['WINDIR'],'Fonts','msyh.ttc'),48)
+        ImageDraw.Draw(sample).text((30,30),'讲解当地石材',font=font,fill='black')
+        readings = read_screen(sample,1,Event(),lambda _: None)
+        for path in merge_readings(readings):
+            if [c for c,_ in blocks(path)] == ['讲解','石']:
+                return 0
+        return 3
+    finally:
+        monitor.panel.close()
+        monitor.pool.shutdown()
 
 
 if __name__ == '__main__':
     from PySide6.QtCore import QLockFile, QDir
     app = QApplication(sys.argv)
+    if '--self-test' in sys.argv:
+        sys.exit(self_test(app))
     lock = QLockFile(QDir.tempPath()+'/xian-ocr-tray.lock')
     if not lock.tryLock(0):
         sys.exit(0)
     monitor = Monitor()
-    monitor.show()
-    if not ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(int(monitor.winId())),0x11):
-        monitor.hit.setText('窗口无法排除，请最小化后监控')
+    monitor.start_panel()
     app.exec()
     monitor.pool.shutdown()

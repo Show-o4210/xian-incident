@@ -37,6 +37,14 @@ assert len(words)==1 and not regions
 assert not fused_words([seq[:2],row('蒋介石',95)[2:]])[0]
 cross = [seq[0],row('蒋介石',100)[1],seq[2]]
 assert merge_readings([(0,1,[cross],[],''),(0,2,[seq],[],'')])==[seq]
+# Far columns can complete an intact pair, even with many OCR tokens between.
+far = row('江界'+'文'*125+'是')
+assert match(far,1) and not match(far,0)
+assert not match(row('江文界'+'文'*125+'是'),1)
+pair = row('讲解诗')
+assert fused_words([pair[:2],pair[1:]],1)[0]
+assert not fused_words([pair[:2],pair[1:]],0)[0]
+assert not fused_words([pair[::2]],1)[0] and fused_words([pair[::2]],1)[1]
 # Components must stay visible in raw OCR without entering normal matches.
 for mode in range(3):
     assert not match(row('江卩是'),mode)
@@ -103,7 +111,18 @@ def sample(mode, previous, cancel, notify):
 
 main.scan = sample
 m = Monitor()
-m.show()
+m.start_panel()
+assert m.panel.isVisible() and not m.isVisible() and not m.run.isChecked()
+assert m.panel.windowFlags() & Qt.WindowStaysOnTopHint
+m.panel.switch.click()
+assert m.run.isChecked()
+m.panel.switch.click()
+assert not m.run.isChecked()
+m.panel.details.click()
+assert m.isVisible()
+m.close()
+assert not m.isVisible() and m.panel.isVisible() and not m.closing
+m.panel.details.click()
 m.once.click()
 QTest.qWait(350)
 assert m.overlay.isVisible() and not m.replay.isEnabled()
@@ -134,6 +153,33 @@ QTest.qWait(550)
 m.overlay.stop()
 QTest.qWait(600)
 assert not m.overlay.isVisible() and '冷却' in m.status.text()
-m.close()
+# Freeze interrupts monitoring, bypasses cooldown and never recaptures.
+captures = []
+def still():
+    captures.append(1)
+    return Image.new('RGB',(1000,700),'white')
+main.capture = still
+main.read_screen = lambda *args: sample(1,None,None,None)[1]
+print('Hotkey registered:',bool(m.hotkey))
+m.freeze.click()
+QTest.qWait(350)
+assert not m.panel.isVisible() and m.frozen.isVisible() and len(m.frozen.groups)==2
+assert captures==[1] and not m.overlay.isVisible()
+QTest.keyClick(m.frozen,Qt.Key_Right)
+assert m.frozen.current==0
+QTest.keyClick(m.frozen,Qt.Key_Space)
+assert not m.frozen.ink
+QTest.keyClick(m.frozen,Qt.Key_A)
+assert m.frozen.current is None and m.frozen.ink
+QTest.keyClick(m.frozen,Qt.Key_Escape)
+QTest.qWait(600)
+assert m.run.isChecked() and not m.frozen.isVisible() and len(calls)>=7
+m.run.click()
+m.freeze_now()
+m.frozen.close()
+assert not m.job and not m.run.isChecked()
+assert m.panel.isVisible()
+m.panel.exit_button.click()
+assert m.closing and not m.timer.isActive()
 m.pool.shutdown()
 print('PASS: transparency, timed hide, single, replay, repeated hits, pause, cooldown')
