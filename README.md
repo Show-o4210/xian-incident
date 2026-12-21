@@ -60,3 +60,10 @@ py -3.14 -m venv .venv
 ## 测试
 
 运行 `.\.venv\Scripts\python.exe verify.py`。测试使用合成图和模拟截屏，会短暂显示窗口和标注。
+
+## 开源许可证
+
+本项目的原创源代码及原创文档采用 [MIT License](LICENSE) 开源许可证。版权所有 © 2026 Show-o4210。
+
+- PySide6 / Qt 等第三方依赖仍遵循其各自的许可证；分发便携版时须同时遵守所包含第三方组件的授权及分发要求。有关 Qt for Python 的许可信息，请参阅 [官方文档](https://doc.qt.io/qtforpython-6/)，MIT 许可证不会取代这些第三方许可证。
+- `docs/preview.gif` 中的哔哩哔哩搜索页面录屏及其他第三方素材不属于本项目的 MIT 授权范围，其权利归相应权利人所有。
