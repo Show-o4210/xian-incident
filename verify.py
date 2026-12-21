@@ -1,0 +1,139 @@
+from main import *
+from PIL import Image, ImageDraw, ImageFont
+app = QApplication([])
+im = Image.new('RGB',(950,160),'white')
+ImageDraw.Draw(im).text((30,30),'讲解政策  介绍当地石材',font=ImageFont.truetype('msyh.ttc',48),fill='black')
+chars = asyncio.run(recognize(im))
+print(''.join(x[0] for x in chars))
+assert match(chars,1)
+assert not match(chars,0)
+def check(s,m):
+    return bool(match([(c,i*20,30,18,0,20,i) for i,c in enumerate(s)],m))
+assert check('蒋介石',0) and check('江界时',1)
+assert check('强切四',2) and not check('强切四',1)
+assert check('石介蒋',3) and not check('石介蒋',2)
+
+for s,expected in [('蒋介石',['蒋介石']),('讲解当地石材',['讲解','石']),('讲解介绍石材',['讲解','石'])]:
+    im = Image.new('RGB',(950,160),'white')
+    ImageDraw.Draw(im).text((30,30),s,font=ImageFont.truetype('msyh.ttc',32),fill='black')
+    results = []
+    for scale in (1,1.5):
+        chars = asyncio.run(recognize(im,scale))
+        path,score,_ = match(chars,1,True)
+        boxes = blocks(path)
+        results.append((score,boxes))
+        print(scale,[c for c,_ in boxes])
+    assert [c for c,_ in min(results,key=lambda a:a[0])[1]]==expected
+# Exact words and consecutive homophones survive competing cross-line links.
+def row(text,y=30):
+    return [(c,30+24*i,y,22,0,22,i) for i,c in enumerate(text)]
+for text in ('蒋介石','讲解诗'):
+    seq = row('蒋介'+text+'介石')
+    paths = match_all(seq,1)[0]
+    assert any([a[6] for a in p]==[2,3,4] for p in paths)
+seq = row('蒋介石')
+words,regions = fused_words([seq[:2],seq[1:]])
+assert len(words)==1 and not regions
+assert not fused_words([seq[:2],row('蒋介石',95)[2:]])[0]
+cross = [seq[0],row('蒋介石',100)[1],seq[2]]
+assert merge_readings([(0,1,[cross],[],''),(0,2,[seq],[],'')])==[seq]
+# Components must stay visible in raw OCR without entering normal matches.
+for mode in range(3):
+    assert not match(row('江卩是'),mode)
+assert match(row('江卩是'),3)
+rare = row('江羯是')
+assert uncommon('羯') and sound('羯')=='jie'
+evidence = Readings()
+evidence.record('原图',rare)
+evidence.record('放大',row('江羯是',150))
+assert not match_all(rare,1,evidence.evidence)[0]
+assert match_all(rare,3,evidence.evidence)[0]
+evidence.record('绿色通道',rare)
+confirmed = match_all(rare,1,evidence.evidence)[0]
+assert confirmed and '羯  jie   原图 / 绿色通道' in describe_hits(evidence,confirmed)
+print('PASS: radical filtering, same-location evidence, diagnostics, unrestricted mode')
+# Exercise real widgets with deterministic OCR results, without reading the desktop.
+import main
+from PySide6.QtTest import QTest
+calls = []
+path = [(c,x,y,30,i,30,i) for i,(c,x,y) in enumerate(
+    [('讲',320,290),('介',780,400),('石',500,580)])]
+def chars_at(points):
+    return [(c,x,y,22,i,22,i) for i,(c,x,y) in enumerate(points)]
+
+# First middle can use either start. Second middle needs the first start.
+trap = chars_at([('蒋',850,50),('蒋',0,50),('介',800,50),('介',1600,50),
+                 ('石',850,50),('石',1700,50)])
+hits = match_all(trap,0)[0]
+assert len(hits)==2 and hits[0][0][1]==0 and hits[1][0][1]==850
+near = chars_at([(c,x,y) for c,x in zip('蒋介石',[100,200,300]) for y in (60,320)])
+hits = match_all(near,0)[0]
+assert len(hits)==2 and all(len(set(a[2] for a in p))==1 for p in hits)
+assert len(merge_readings([(0,1,hits,None,None),(0,1.5,hits,None,None)]))==2
+base = Image.new('L',(1000,700),'white')
+blink = base.copy()
+blink.paste(0,(10,10,12,32))
+assert not moved(base,blink) and moved(base,Image.new('L',base.size,'black'))
+# Simulate two pointer positions, including hover changes above the global threshold.
+old,new = base.copy(),base.copy()
+for frame,(x,y) in zip((old,new),[(120,200),(780,450)]):
+    frame.info['pointer'] = (x,y)
+    frame.paste(0,(x-20,y-20,x+40,y+40))
+assert not moved(old,new)
+assert screen_delta(old.convert('RGB'),new.convert('RGB')).getbbox() is None
+assert screen_delta(old.convert('RGB').convert('L'),new.convert('RGB').convert('L')).getbbox() is None
+new.paste(0,(370,300,450,390))
+assert moved(old,new)
+# Scroll twice, hold still, then replace the page during OCR.
+white = base.convert('RGB')
+black = Image.new('RGB',base.size,'black')
+frames = iter([white,black,white])
+main.capture = lambda: next(frames,white)
+start = time.monotonic()
+async def fake_ocr(im,scale):
+    assert time.monotonic()-start >= .93
+    main.capture = lambda: black
+    return near
+main.recognize = fake_ocr
+assert scan(0,None,Event(),lambda msg:None)=='moved'
+print('PASS: movement, stale frame rejection, proximity, exclusive assignment, deduplication')
+def sample(mode, previous, cancel, notify):
+    calls.append(previous)
+    return Image.new('RGB',(1000,700),'white'), [(0,1,[path,hits[0]],['讲','介','石'],'讲介石')], .1
+
+main.scan = sample
+m = Monitor()
+m.show()
+m.once.click()
+QTest.qWait(350)
+assert m.overlay.isVisible() and not m.replay.isEnabled()
+assert len(m.overlay.boxes)==2 and m.pix and m.text.toPlainText()
+QTest.qWait(1300)
+frame = m.overlay.grab().toImage()
+assert frame.pixelColor(1,1).alpha() == 0
+assert frame.pixelColor(frame.width()//2,70).alpha() == 0
+assert any(frame.pixelColor(x,y).alpha() for x in range(280,360) for y in range(250,330))
+QTest.qWait(4100)
+assert not m.overlay.isVisible() and m.replay.isEnabled()
+m.replay.click()
+assert m.overlay.isVisible() and len(calls)==1
+m.overlay.stop()
+m.run.click()
+QTest.qWait(600)
+assert m.overlay.isVisible() and len(calls)==2
+m.submit()
+assert not m.job
+m.overlay.stop()
+QTest.qWait(650)
+assert m.overlay.isVisible() and len(calls)==3
+m.run.click()
+assert not m.overlay.isVisible()
+m.cooldown.setValue(45)
+m.run.click()
+QTest.qWait(550)
+m.overlay.stop()
+QTest.qWait(600)
+assert not m.overlay.isVisible() and '冷却' in m.status.text()
+m.close()
+m.pool.shutdown()
+print('PASS: transparency, timed hide, single, replay, repeated hits, pause, cooldown')
