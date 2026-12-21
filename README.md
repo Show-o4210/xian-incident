@@ -4,6 +4,10 @@
 
 画面静止约 0.65 秒后，程序在本机用 Windows 中文 OCR 读取文字，再用不同颜色的手绘圈和连线标出每组命中。多圈组合按阅读顺序编号。标注不拦截点击，约 5.5 秒后消失。
 
+![周末计划中的讲、介、石被连起来，接着在长江三峡的搜索结果里发现两组谐音](docs/preview.gif)
+
+*左找右找，原来他藏在周末计划里。* 动图由模拟文档和哔哩哔哩「长江三峡」搜索录屏剪辑而成，圈选来自本项目的谐音识别结果。
+
 ## 下载便携版
 
 从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v1.0.0-win-x64.zip`，完整解压后运行 **西安事变.exe**。请保留旁边的 `_internal` 文件夹。便携版自带 Python 运行环境，需要 Windows x64 和系统简体中文 OCR。首次运行默认待机。
