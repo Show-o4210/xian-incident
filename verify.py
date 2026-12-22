@@ -1,8 +1,14 @@
 from main import *
 from PIL import Image, ImageDraw, ImageFont
 app = QApplication([])
-im = Image.new('RGB',(950,160),'white')
-ImageDraw.Draw(im).text((30,30),'讲解政策  介绍当地石材',font=ImageFont.truetype('msyh.ttc',48),fill='black')
+def sample_image(text,size):
+    if MAC:
+        return macos.sample_image(text,size)
+    im = Image.new('RGB',(950,160),'white')
+    ImageDraw.Draw(im).text((30,30),text,font=ImageFont.truetype('msyh.ttc',size),fill='black')
+    return im
+
+im = sample_image('讲解政策  介绍当地石材',48)
 chars = asyncio.run(recognize(im))
 print(''.join(x[0] for x in chars))
 assert match(chars,1)
@@ -14,8 +20,7 @@ assert check('强切四',2) and not check('强切四',1)
 assert check('石介蒋',3) and not check('石介蒋',2)
 
 for s,expected in [('蒋介石',['蒋介石']),('讲解当地石材',['讲解','石']),('讲解介绍石材',['讲解','石'])]:
-    im = Image.new('RGB',(950,160),'white')
-    ImageDraw.Draw(im).text((30,30),s,font=ImageFont.truetype('msyh.ttc',32),fill='black')
+    im = sample_image(s,32)
     results = []
     for scale in (1,1.5):
         chars = asyncio.run(recognize(im,scale))

@@ -4,9 +4,9 @@
   <img src="docs/cover.png" width="680" alt="无处不在的蒋介石：标题里的蒋介石被整组圈出，Windows 记事本里的讲、介、石也被红圈连起来。">
 </p>
 
-在 Windows 主屏幕上寻找「蒋介石」，包括潜伏在「讲解诗」里的那一位。
+在 Windows 或 Apple Silicon Mac 的主屏幕上寻找「蒋介石」，包括潜伏在「讲解诗」里的那一位。
 
-画面静止约 0.65 秒后，程序在本机用 Windows 中文 OCR 读取文字，再用不同颜色的手绘圈和连线标出每组命中。多圈组合按阅读顺序编号。标注不拦截点击，约 5.5 秒后消失。
+画面静止约 0.65 秒后，程序在本机用 Windows 中文 OCR 或 Apple Vision 读取文字，再用不同颜色的手绘圈和连线标出每组命中。多圈组合按阅读顺序编号。标注不拦截点击，约 5.5 秒后消失。
 
 ![周末计划中的讲、介、石被连起来，接着在长江三峡的搜索结果里发现两组谐音](docs/preview.gif)
 
@@ -22,7 +22,29 @@
 
 如果已有旧版运行，请先退出旧版。程序只允许同时运行一个实例。
 
-## 从源码运行
+## macOS 14 及以上（Apple Silicon，实验性支持）
+
+在项目目录使用原生 arm64 Python 3.14 创建环境。
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+./启动.command
+```
+
+首次点击「开始抓捕」或「冻结」时，请按提示在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许相应的应用，然后退出并重新打开。源码运行与打包应用可能需要分别授权。使用 Control + Option + F 冻结或返回，快捷键冲突时可直接点按钮。
+
+Mac 版通过 ScreenCaptureKit 截取主屏，使用 Apple Vision 在本机识别中文。识别结果与 Windows 可能不同。运行 `.venv/bin/python verify.py` 可用合成图片和模拟截屏测试，无需录屏权限。
+
+在 Mac 上构建本地应用并自检（未进行 Developer ID 签名或公证）：
+
+```sh
+.venv/bin/python -m pip install pyinstaller==6.22.3
+.venv/bin/python build_release.py
+dist/西安事变.app/Contents/MacOS/西安事变 --self-test
+```
+
+## Windows 从源码运行
 
 本项目在 Windows、Python 3.14 x64 和简体中文 OCR 环境中测试。请确保 Windows 已安装简体中文的光学字符识别功能。在项目目录打开 PowerShell，首次运行以下命令。
 

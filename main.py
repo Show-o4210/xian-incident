@@ -5,7 +5,6 @@ import sys
 import time
 import math
 import ctypes
-from ctypes.wintypes import POINT, MSG
 from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor
 
@@ -14,10 +13,15 @@ from PySide6.QtGui import QColor, QPainter, QPen, QFont, QImage, QPixmap
 from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QSpinBox, QPlainTextEdit, QSplitter, QScrollArea
 from PIL import ImageGrab, Image, ImageChops
 from pypinyin import lazy_pinyin
-from winrt.windows.media.ocr import OcrEngine
-from winrt.windows.globalization import Language
-from winrt.windows.graphics.imaging import SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode
-from winrt.windows.storage.streams import Buffer
+MAC = sys.platform == 'darwin'
+if MAC:
+    import macos
+else:
+    from ctypes.wintypes import POINT, MSG
+    from winrt.windows.media.ocr import OcrEngine
+    from winrt.windows.globalization import Language
+    from winrt.windows.graphics.imaging import SoftwareBitmap, BitmapPixelFormat, BitmapAlphaMode
+    from winrt.windows.storage.streams import Buffer
 
 MODES = ['精准', '谐音', '空耳', '魔怔']
 TARGET = '蒋介石'
@@ -25,6 +29,12 @@ SOUNDS = ['jiang', 'jie', 'shi']
 NEAR = ['jiang jin jian qiang xiang', 'jie jia jue qie xie', 'shi si chi zhi']
 INKS = ('#ff3038', '#00b9ed', '#ff9617', '#a076ff',
         '#00c67d', '#fa489e', '#347afd', '#a4c623')
+
+
+def platform_style(css):
+    if MAC:
+        return css.replace('Microsoft YaHei UI', 'PingFang SC').replace('Segoe UI', 'Helvetica Neue')
+    return css
 
 
 def group_color(index):
@@ -239,6 +249,8 @@ def blocks(path):
 
 
 async def recognize(im, scale=1):
+    if MAC:
+        return await macos.recognize(im, scale)
     engine = OcrEngine.try_create_from_language(Language('zh-Hans-CN'))
     if not engine:
         raise RuntimeError('缺少 Windows 简体中文 OCR')
@@ -268,6 +280,8 @@ SAMPLE_SECONDS = .15
 
 
 def capture():
+    if MAC:
+        return macos.capture()
     frame = ImageGrab.grab(include_layered_windows=True)
     pt = POINT()
     if ctypes.windll.user32.GetPhysicalCursorPos(ctypes.byref(pt)):
@@ -531,7 +545,7 @@ def draw_group(p, boxes, scale, seconds, color):
             p.setPen(Qt.NoPen)
             p.setBrush(color)
             p.drawEllipse(tag)
-            font = QFont('Segoe UI')
+            font = QFont('Helvetica Neue' if MAC else 'Segoe UI')
             font.setPixelSize(12)
             font.setBold(True)
             p.setFont(font)
@@ -599,11 +613,11 @@ class FrozenView(QWidget):
         super().__init__(None,Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint)
         self.setWindowTitle('西安事变 · 冻结搜查')
         self.bar = QWidget(self)
-        self.bar.setStyleSheet("""
+        self.bar.setStyleSheet(platform_style("""
             QWidget {background:#161d28;color:white;font:10pt 'Microsoft YaHei UI';border-radius:8px}
             QPushButton {background:#354358;padding:6px 10px}
             QPushButton:hover {background:#536988}
-        """)
+        """))
         layout = QHBoxLayout(self.bar)
         self.label = QLabel()
         layout.addWidget(self.label)
@@ -705,7 +719,7 @@ class CaptureBar(QWidget):
         self.setWindowTitle('西安事变 · 抓捕控制')
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setStyleSheet("""
+        self.setStyleSheet(platform_style("""
             QLabel, QPushButton {font: 13px 'Microsoft YaHei UI'; color:#e6edf6;
                                   background:transparent; border:0; padding:0}
             QLabel#name {font-weight:700; color:#f6f8fc}
@@ -717,7 +731,7 @@ class CaptureBar(QWidget):
             QPushButton#exit {font:20px 'Segoe UI';color:#b3bfce}
             QPushButton#exit:hover {background:#ae3949; color:white}
             QPushButton:pressed {padding-top:2px}
-        """)
+        """))
         layout = QHBoxLayout(self)
         layout.setContentsMargins(33,6,6,6)
         layout.setSpacing(3)
@@ -726,7 +740,7 @@ class CaptureBar(QWidget):
         name.setAttribute(Qt.WA_TransparentForMouseEvents)
         layout.addWidget(name)
         layout.addSpacing(7)
-        self.setCursor(Qt.SizeAllCursor)
+        self.setCursor(Qt.OpenHandCursor if MAC else Qt.SizeAllCursor)
 
         def button(text,tip,callback,style=''):
             b = QPushButton(text)
@@ -803,13 +817,13 @@ class Monitor(QWidget):
         super().__init__()
         self.setWindowTitle('西安事变  /  识别现场')
         self.resize(1110,610)
-        self.setStyleSheet("""
+        self.setStyleSheet(platform_style("""
             QWidget {background:#171b22;color:#edf0f6;font:10pt 'Microsoft YaHei UI'}
             QPushButton,QComboBox {background:#303949;padding:7px 14px;border-radius:5px}
             QPushButton:hover {background:#465571}
             QPushButton:checked {background:#ac303b}
             QPlainTextEdit {background:#101319;border:none;padding:10px}
-        """)
+        """))
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
         layout.addLayout(bar)
@@ -852,9 +866,9 @@ class Monitor(QWidget):
         self.overlay = Overlay()
         self.frozen = FrozenView()
         self.frozen.dismissed.connect(self.unfreeze)
-        self.hotkey = ctypes.windll.user32.RegisterHotKey(
+        self.hotkey = macos.register(self.freeze_now) if MAC else ctypes.windll.user32.RegisterHotKey(
             ctypes.c_void_p(int(self.winId())),0x5849,0x4003,ord('F'))
-        self.freeze = QPushButton('冻结搜查  Ctrl+Alt+F' if self.hotkey else '冻结搜查')
+        self.freeze = QPushButton(('冻结搜查  ⌃⌥F' if MAC else '冻结搜查  Ctrl+Alt+F') if self.hotkey else '冻结搜查')
         self.freeze.setToolTip('立即锁定主屏，按 Esc 返回' if self.hotkey else '快捷键被占用，请点击按钮')
         self.freeze.setStyleSheet('background:#176351')
         self.freeze.clicked.connect(self.freeze_now)
@@ -881,12 +895,16 @@ class Monitor(QWidget):
 
     def start_panel(self):
         self.panel.show()
+        if MAC:
+            return
         for window in (self,self.panel):
             if not ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(int(window.winId())),0x11):
                 self.hit.setText('窗口无法排除，请避开待识别区域')
                 self.panel.details.setText('详情 !')
 
     def nativeEvent(self,event_type,message):
+        if MAC:
+            return super().nativeEvent(event_type,message)
         msg = MSG.from_address(int(message))
         if msg.message == 0x0312 and msg.wParam == 0x5849:  # WM_HOTKEY
             self.freeze_now()
@@ -899,7 +917,8 @@ class Monitor(QWidget):
             return
         if self.overlay.isVisible():
             self.overlay.stop()
-            ctypes.windll.dwmapi.DwmFlush()
+            if not MAC:
+                ctypes.windll.dwmapi.DwmFlush()
         try:
             im = capture()
         except Exception as exc:
@@ -1089,7 +1108,9 @@ class Monitor(QWidget):
         self.closing = True
         self.timer.stop()
         self.cancel.set()
-        if self.hotkey:
+        if MAC and self.hotkey:
+            self.hotkey()
+        elif self.hotkey:
             ctypes.windll.user32.UnregisterHotKey(ctypes.c_void_p(int(self.winId())),0x5849)
         self.frozen.close()
         self.overlay.close()
@@ -1106,9 +1127,12 @@ def self_test(app):
         app.processEvents()
         if not monitor.panel.isVisible() or monitor.run.isChecked():
             return 2
-        sample = Image.new('RGB',(950,160),'white')
-        font = ImageFont.truetype(os.path.join(os.environ['WINDIR'],'Fonts','msyh.ttc'),48)
-        ImageDraw.Draw(sample).text((30,30),'讲解当地石材',font=font,fill='black')
+        if MAC:
+            sample = macos.sample_image('讲解当地石材',48)
+        else:
+            sample = Image.new('RGB',(950,160),'white')
+            font = ImageFont.truetype(os.path.join(os.environ['WINDIR'],'Fonts','msyh.ttc'),48)
+            ImageDraw.Draw(sample).text((30,30),'讲解当地石材',font=font,fill='black')
         readings = read_screen(sample,1,Event(),lambda _: None)
         for path in merge_readings(readings):
             if [c for c,_ in blocks(path)] == ['讲解','石']:
