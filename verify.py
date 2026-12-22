@@ -166,9 +166,13 @@ def still():
 main.capture = still
 main.read_screen = lambda *args: sample(1,None,None,None)[1]
 print('Hotkey registered:',bool(m.hotkey))
+panel_geometry = m.panel.geometry()
 m.freeze.click()
 QTest.qWait(350)
 assert not m.panel.isVisible() and m.frozen.isVisible() and len(m.frozen.groups)==2
+if MAC:
+    assert not m.frozen.isFullScreen()
+    assert m.frozen.geometry() == app.primaryScreen().geometry()
 assert captures==[1] and not m.overlay.isVisible()
 QTest.keyClick(m.frozen,Qt.Key_Right)
 assert m.frozen.current==0
@@ -178,12 +182,17 @@ QTest.keyClick(m.frozen,Qt.Key_A)
 assert m.frozen.current is None and m.frozen.ink
 QTest.keyClick(m.frozen,Qt.Key_Escape)
 QTest.qWait(600)
+if MAC:
+    assert m.panel.isVisible() and not m.panel.isFullScreen()
+    assert m.panel.geometry() == panel_geometry
 assert m.run.isChecked() and not m.frozen.isVisible() and len(calls)>=7
 m.run.click()
 m.freeze_now()
 m.frozen.close()
 assert not m.job and not m.run.isChecked()
 assert m.panel.isVisible()
+if MAC:
+    assert not m.panel.isFullScreen() and m.panel.geometry() == panel_geometry
 m.panel.exit_button.click()
 assert m.closing and not m.timer.isActive()
 m.pool.shutdown()

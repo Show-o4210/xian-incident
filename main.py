@@ -637,7 +637,12 @@ class FrozenView(QWidget):
         raw = im.tobytes()
         self.frame = QPixmap.fromImage(QImage(raw,*im.size,im.width*3,QImage.Format_RGB888))
         self.setGeometry(QApplication.primaryScreen().geometry())
-        self.showFullScreen()
+        if MAC:
+            # Native fullscreen creates a Space that can pull in the panel on exit.
+            # The frameless window already covers the primary screen.
+            self.show()
+        else:
+            self.showFullScreen()
         self.raise_()
         self.activateWindow()
         self.message('正在识别…')
