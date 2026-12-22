@@ -443,13 +443,15 @@ def read_screen(im,mode,cancel,notify):
 def scan(mode, previous, cancel, notify):
     notify('等待画面静止 · 0.65 秒')
     im = capture()
+    # Allow small desktop animations on macOS. Recheck each matched glyph below.
+    motion_limit = .01 if MAC else .001
     anchor = im.convert('L')
     since = time.monotonic()
     while not cancel.wait(SAMPLE_SECONDS):
         im = capture()
         gray = im.convert('L')
         now = time.monotonic()
-        if moved(anchor,gray):
+        if moved(anchor,gray,motion_limit):
             anchor,since = gray,now
         elif now-since >= STILL_SECONDS:
             break
@@ -467,7 +469,7 @@ def scan(mode, previous, cancel, notify):
     if gray.size != latest.size:
         return 'moved'
     delta = screen_delta(gray,latest)
-    if moved(gray,latest,delta=delta):
+    if moved(gray,latest,motion_limit,delta=delta):
         return 'moved'
     # Even a small scrolling panel can move fewer than 0.1% of screen pixels.
     for path in paths:
@@ -564,6 +566,9 @@ class Overlay(QWidget):
                          Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
+        if MAC:
+            # Qt.Tool panels normally disappear when another app takes focus.
+            self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.timer = QTimer(self, interval=16)
         self.timer.timeout.connect(self.tick)
 
@@ -741,6 +746,7 @@ class CaptureBar(QWidget):
         layout.setContentsMargins(33,6,6,6)
         layout.setSpacing(3)
         name = QLabel('西安事变')
+        self.name = name
         name.setObjectName('name')
         name.setAttribute(Qt.WA_TransparentForMouseEvents)
         layout.addWidget(name)
@@ -771,6 +777,10 @@ class CaptureBar(QWidget):
         monitor.run.toggled.connect(self.sync)
         monitor.mode.currentIndexChanged.connect(self.sync)
         self.sync()
+
+    def activity(self, text):
+        if MAC:
+            self.name.setText(text)
 
     def sync(self,*args):
         on = self.monitor.run.isChecked()
@@ -957,6 +967,8 @@ class Monitor(QWidget):
     def show_progress(self,message):
         if self.job and not self.cancel.is_set():
             self.status.setText(message)
+            if self.run.isChecked() and not self.frozen.isVisible():
+                self.panel.activity('等待静止' if message.startswith('等待') else '正在识别')
             if self.frozen.isVisible():
                 self.frozen.message(message)
 
@@ -993,6 +1005,7 @@ class Monitor(QWidget):
             self.cancel.set()
             self.job.cancel()
             self.job = None
+        self.panel.activity('等待静止' if on else '西安事变')
         self.run.setText('暂停监控' if on else '开始监控')
         self.reset_frame()
         if self.overlay.isVisible():
@@ -1051,6 +1064,7 @@ class Monitor(QWidget):
             self.run.setChecked(False)
             if self.frozen.isVisible():
                 self.frozen.message('识别失败，按 Esc 查看详情')
+            self.panel.activity('识别失败')
             self.status.setText('识别失败')
             self.text.setPlainText(str(exc))
             return
@@ -1058,6 +1072,7 @@ class Monitor(QWidget):
             self.submit()
             return
         if not data:
+            self.panel.activity('画面相同')
             self.status.setText('监控中 · 画面未变化')
             return
         im, readings, elapsed = data
@@ -1084,6 +1099,8 @@ class Monitor(QWidget):
             self.frozen.message(f'命中 {len(groups)} 组')
             self.frozen.update()
             return
+        if self.automatic:
+            self.panel.activity('已命中' if groups else '未命中')
         if groups:
             self.last_boxes = colored
             self.previous = None
@@ -1097,6 +1114,8 @@ class Monitor(QWidget):
                 if self.automatic and wait:
                     self.recent[signature] = now
                 visible.append((color,boxes))
+            if not visible:
+                self.panel.activity('冷却中')
             if len(visible) < len(groups):
                 self.status.setText(f'{len(groups)-len(visible)} 组冷却中')
             self.play(visible)

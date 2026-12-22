@@ -68,6 +68,28 @@ print('PASS: radical filtering, same-location evidence, diagnostics, unrestricte
 # Exercise real widgets with deterministic OCR results, without reading the desktop.
 import main
 from PySide6.QtTest import QTest
+if MAC:
+    # Keep real Vision and the timer/worker pipeline. Only fake screen pixels.
+    from itertools import cycle
+    still_frame = sample_image('蒋介石',48)
+    animated = still_frame.copy()
+    animated.paste('black',(800,20,830,50))
+    frames = cycle([still_frame,animated])
+    main.capture = lambda: next(frames)
+    monitor = Monitor()
+    monitor.start_panel()
+    monitor.panel.switch.click()
+    deadline = time.monotonic()+10
+    while not monitor.overlay.isVisible() and time.monotonic()<deadline:
+        QTest.qWait(50)
+    assert monitor.overlay.isVisible(), monitor.status.text()
+    assert monitor.overlay.testAttribute(Qt.WA_MacAlwaysShowToolWindow)
+    assert monitor.overlay.boxes
+    monitor.panel.switch.click()
+    monitor.panel.close()
+    monitor.pool.shutdown()
+    print('PASS: continuous capture with Vision and animated desktop region')
+
 calls = []
 path = [(c,x,y,30,i,30,i) for i,(c,x,y) in enumerate(
     [('讲',320,290),('介',780,400),('石',500,580)])]
