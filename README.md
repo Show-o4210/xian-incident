@@ -12,9 +12,9 @@
 
 *左找右找，原来他藏在周末计划里。* 动图由模拟文档和哔哩哔哩「长江三峡」搜索录屏剪辑而成，圈选来自本项目的谐音识别结果。
 
-## 下载便携版
+## Windows 便携版
 
-从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v1.0.0-win-x64.zip`，完整解压后运行 **西安事变.exe**。请保留旁边的 `_internal` 文件夹。便携版自带 Python 运行环境，需要 Windows x64 和系统简体中文 OCR。首次运行默认待机。
+从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v1.1.0-win-x64.zip`，完整解压后运行 **西安事变.exe**。请保留旁边的 `_internal` 文件夹。便携版自带 Python 运行环境，需要 Windows x64 和系统简体中文 OCR。首次运行默认待机。
 
 - **开始抓捕** 开启连续监控，再点一次暂停。拖动悬浮栏左侧可移动它。
 - **冻结** 或 **Ctrl + Alt + F** 立刻截取主屏，按 **Esc** 返回。
@@ -23,6 +23,8 @@
 如果已有旧版运行，请先退出旧版。程序只允许同时运行一个实例。
 
 ## macOS 14 及以上（Apple Silicon，实验性支持）
+
+从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v1.1.0-macos-arm64.zip`。应用未使用 Developer ID 签名或公证。如系统阻止打开，请从源码运行。
 
 在项目目录使用原生 arm64 Python 3.14 创建环境。
 
@@ -93,3 +95,9 @@ py -3.14 -m venv .venv
 
 - PySide6 / Qt 等第三方依赖仍遵循其各自的许可证；分发便携版时须同时遵守所包含第三方组件的授权及分发要求。有关 Qt for Python 的许可信息，请参阅 [官方文档](https://doc.qt.io/qtforpython-6/)，MIT 许可证不会取代这些第三方许可证。
 - `docs/preview.gif` 中的哔哩哔哩搜索页面录屏及其他第三方素材不属于本项目的 MIT 授权范围，其权利归相应权利人所有。
+
+## 自动构建
+
+[Desktop CI](https://github.com/Show-o4210/xian-incident/actions/workflows/desktop.yml) 在主分支和 PR 上运行 Windows x64 与 macOS arm64 测试并打包。Windows 云端机器缺少中文 OCR 或微软雅黑时，CI 会明确提示跳过中文 OCR 用例与打包自检，仍运行匹配与界面测试。发布前请在具备中文 OCR 的 Windows 上运行完整测试和便携版自检。
+
+发布时先准备 `docs/releases/vX.Y.Z.md`，再推送对应版本标签。两个平台的构建任务均成功后，工作流会发布 ZIP 和 SHA256SUMS.txt。

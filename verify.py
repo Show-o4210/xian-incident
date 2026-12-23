@@ -8,27 +8,40 @@ def sample_image(text,size):
     ImageDraw.Draw(im).text((30,30),text,font=ImageFont.truetype('msyh.ttc',size),fill='black')
     return im
 
-im = sample_image('讲解政策  介绍当地石材',48)
-chars = asyncio.run(recognize(im))
-print(''.join(x[0] for x in chars))
-assert match(chars,1)
-assert not match(chars,0)
+skip_zh = False
+if not MAC and '--ci' in sys.argv:
+    import os
+    from pathlib import Path
+    skip_zh = not (OcrEngine.is_language_supported(Language('zh-Hans-CN')) and
+                   (Path(os.environ['WINDIR']) / 'Fonts/msyh.ttc').exists())
+    if skip_zh:
+        print('::warning::Chinese OCR or YaHei unavailable. Running matching and UI tests.')
+        if os.getenv('GITHUB_ENV'):
+            with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+                print('SKIP_ZH_OCR=1',file=env)
+if not skip_zh:
+    im = sample_image('讲解政策  介绍当地石材',48)
+    chars = asyncio.run(recognize(im))
+    print(''.join(x[0] for x in chars))
+    assert match(chars,1)
+    assert not match(chars,0)
 def check(s,m):
     return bool(match([(c,i*20,30,18,0,20,i) for i,c in enumerate(s)],m))
 assert check('蒋介石',0) and check('江界时',1)
 assert check('强切四',2) and not check('强切四',1)
 assert check('石介蒋',3) and not check('石介蒋',2)
 
-for s,expected in [('蒋介石',['蒋介石']),('讲解当地石材',['讲解','石']),('讲解介绍石材',['讲解','石'])]:
-    im = sample_image(s,32)
-    results = []
-    for scale in (1,1.5):
-        chars = asyncio.run(recognize(im,scale))
-        path,score,_ = match(chars,1,True)
-        boxes = blocks(path)
-        results.append((score,boxes))
-        print(scale,[c for c,_ in boxes])
-    assert [c for c,_ in min(results,key=lambda a:a[0])[1]]==expected
+if not skip_zh:
+    for s,expected in [('蒋介石',['蒋介石']),('讲解当地石材',['讲解','石']),('讲解介绍石材',['讲解','石'])]:
+        im = sample_image(s,32)
+        results = []
+        for scale in (1,1.5):
+            chars = asyncio.run(recognize(im,scale))
+            path,score,_ = match(chars,1,True)
+            boxes = blocks(path)
+            results.append((score,boxes))
+            print(scale,[c for c,_ in boxes])
+        assert [c for c,_ in min(results,key=lambda a:a[0])[1]]==expected
 # Exact words and consecutive homophones survive competing cross-line links.
 def row(text,y=30):
     return [(c,30+24*i,y,22,0,22,i) for i,c in enumerate(text)]
