@@ -1,8 +1,14 @@
 from main import *
 from PIL import Image, ImageDraw, ImageFont
 app = QApplication([])
-im = Image.new('RGB',(950,160),'white')
-ImageDraw.Draw(im).text((30,30),'讲解政策  介绍当地石材',font=ImageFont.truetype('msyh.ttc',48),fill='black')
+def sample_image(text,size):
+    if MAC:
+        return macos.sample_image(text,size)
+    im = Image.new('RGB',(950,160),'white')
+    ImageDraw.Draw(im).text((30,30),text,font=ImageFont.truetype('msyh.ttc',size),fill='black')
+    return im
+
+im = sample_image('讲解政策  介绍当地石材',48)
 chars = asyncio.run(recognize(im))
 print(''.join(x[0] for x in chars))
 assert match(chars,1)
@@ -14,8 +20,7 @@ assert check('强切四',2) and not check('强切四',1)
 assert check('石介蒋',3) and not check('石介蒋',2)
 
 for s,expected in [('蒋介石',['蒋介石']),('讲解当地石材',['讲解','石']),('讲解介绍石材',['讲解','石'])]:
-    im = Image.new('RGB',(950,160),'white')
-    ImageDraw.Draw(im).text((30,30),s,font=ImageFont.truetype('msyh.ttc',32),fill='black')
+    im = sample_image(s,32)
     results = []
     for scale in (1,1.5):
         chars = asyncio.run(recognize(im,scale))
@@ -63,6 +68,28 @@ print('PASS: radical filtering, same-location evidence, diagnostics, unrestricte
 # Exercise real widgets with deterministic OCR results, without reading the desktop.
 import main
 from PySide6.QtTest import QTest
+if MAC:
+    # Keep real Vision and the timer/worker pipeline. Only fake screen pixels.
+    from itertools import cycle
+    still_frame = sample_image('蒋介石',48)
+    animated = still_frame.copy()
+    animated.paste('black',(800,20,830,50))
+    frames = cycle([still_frame,animated])
+    main.capture = lambda: next(frames)
+    monitor = Monitor()
+    monitor.start_panel()
+    monitor.panel.switch.click()
+    deadline = time.monotonic()+10
+    while not monitor.overlay.isVisible() and time.monotonic()<deadline:
+        QTest.qWait(50)
+    assert monitor.overlay.isVisible(), monitor.status.text()
+    assert monitor.overlay.testAttribute(Qt.WA_MacAlwaysShowToolWindow)
+    assert monitor.overlay.boxes
+    monitor.panel.switch.click()
+    monitor.panel.close()
+    monitor.pool.shutdown()
+    print('PASS: continuous capture with Vision and animated desktop region')
+
 calls = []
 path = [(c,x,y,30,i,30,i) for i,(c,x,y) in enumerate(
     [('讲',320,290),('介',780,400),('石',500,580)])]
@@ -161,9 +188,13 @@ def still():
 main.capture = still
 main.read_screen = lambda *args: sample(1,None,None,None)[1]
 print('Hotkey registered:',bool(m.hotkey))
+panel_geometry = m.panel.geometry()
 m.freeze.click()
 QTest.qWait(350)
 assert not m.panel.isVisible() and m.frozen.isVisible() and len(m.frozen.groups)==2
+if MAC:
+    assert not m.frozen.isFullScreen()
+    assert m.frozen.geometry() == app.primaryScreen().geometry()
 assert captures==[1] and not m.overlay.isVisible()
 QTest.keyClick(m.frozen,Qt.Key_Right)
 assert m.frozen.current==0
@@ -173,12 +204,17 @@ QTest.keyClick(m.frozen,Qt.Key_A)
 assert m.frozen.current is None and m.frozen.ink
 QTest.keyClick(m.frozen,Qt.Key_Escape)
 QTest.qWait(600)
+if MAC:
+    assert m.panel.isVisible() and not m.panel.isFullScreen()
+    assert m.panel.geometry() == panel_geometry
 assert m.run.isChecked() and not m.frozen.isVisible() and len(calls)>=7
 m.run.click()
 m.freeze_now()
 m.frozen.close()
 assert not m.job and not m.run.isChecked()
 assert m.panel.isVisible()
+if MAC:
+    assert not m.panel.isFullScreen() and m.panel.geometry() == panel_geometry
 m.panel.exit_button.click()
 assert m.closing and not m.timer.isActive()
 m.pool.shutdown()
