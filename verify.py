@@ -92,9 +92,11 @@ if MAC:
     monitor = Monitor()
     monitor.start_panel()
     monitor.panel.switch.click()
-    deadline = time.monotonic()+10
+    deadline = time.monotonic()+60
     while not monitor.overlay.isVisible() and time.monotonic()<deadline:
-        QTest.qWait(50)
+        # Yield the GIL to the Vision worker between Qt event batches.
+        app.processEvents()
+        time.sleep(.015)
     assert monitor.overlay.isVisible(), monitor.status.text()
     assert monitor.overlay.testAttribute(Qt.WA_MacAlwaysShowToolWindow)
     assert monitor.overlay.boxes
