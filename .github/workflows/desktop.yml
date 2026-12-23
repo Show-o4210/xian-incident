@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  windows:
     strategy:
       fail-fast: false
       matrix:
@@ -20,16 +20,12 @@ jobs:
             target: win-x64
             arch: x64
             installer: 6.21.0
-          - os: macos-26
-            target: macos-arm64
-            arch: arm64
-            installer: 6.22.3
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
       PYTHONUTF8: '1'
       ARCHIVE: Xian-Incident-${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.sha }}-${{ matrix.target }}.zip
-    steps:
+    steps: &native_steps
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -54,9 +50,24 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  mac:
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            target: macos-arm64
+            arch: arm64
+            installer: 6.22.3
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: '1'
+      ARCHIVE: Xian-Incident-${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || github.sha }}-${{ matrix.target }}.zip
+    steps: *native_steps
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,17 +77,40 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
+          name: win-x64
           path: packages
-          merge-multiple: true
-      - name: Publish verified archives
+      - name: Publish Windows
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           tag="$GITHUB_REF_NAME"
           cd packages
-          win="Xian-Incident-$tag-win-x64.zip"
-          mac="Xian-Incident-$tag-macos-arm64.zip"
-          sha256sum "$win" "$mac" > SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
-          gh release create "$tag" "$win" "$mac" SHA256SUMS.txt --verify-tag --title "西安事变 $tag" --notes-file "../docs/releases/$tag.md"
+          zip="Xian-Incident-$tag-win-x64.zip"
+          sha256sum "$zip" > "$zip.sha256"
+          gh release create "$tag" "$zip" "$zip.sha256" --verify-tag --title "西安事变 $tag" --notes-file "../docs/releases/$tag.md"
+
+  append-mac:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [release, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-arm64
+          path: packages
+      - name: Attach macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="$GITHUB_REF_NAME"
+          cd packages
+          zip="Xian-Incident-$tag-macos-arm64.zip"
+          sha256sum "$zip" > "$zip.sha256"
+          gh release upload "$tag" "$zip" "$zip.sha256"

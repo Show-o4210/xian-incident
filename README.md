@@ -24,7 +24,7 @@
 
 ## macOS 14 及以上（Apple Silicon，实验性支持）
 
-从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v1.1.0-macos-arm64.zip`。应用未使用 Developer ID 签名或公证。如系统阻止打开，请从源码运行。
+从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 查看 `Xian-Incident-v1.1.0-macos-arm64.zip` 是否可用，若尚未提供请从源码运行。应用未使用 Developer ID 签名或公证。如系统阻止打开，请从源码运行。
 
 在项目目录使用原生 arm64 Python 3.14 创建环境。
 
@@ -100,4 +100,4 @@ py -3.14 -m venv .venv
 
 [Desktop CI](https://github.com/Show-o4210/xian-incident/actions/workflows/desktop.yml) 在主分支和 PR 上运行 Windows x64 与 macOS arm64 测试并打包。Windows 云端机器缺少中文 OCR 或微软雅黑时，CI 会明确提示跳过中文 OCR 用例与打包自检，仍运行匹配与界面测试。发布前请在具备中文 OCR 的 Windows 上运行完整测试和便携版自检。
 
-发布时先准备 `docs/releases/vX.Y.Z.md`，再推送对应版本标签。两个平台的构建任务均成功后，工作流会发布 ZIP 和 SHA256SUMS.txt。
+发布时先准备 `docs/releases/vX.Y.Z.md`，再推送对应版本标签。Windows 任务成功后发布 ZIP 与对应的 .sha256 校验文件。Mac 任务通过后再追加 Mac 包及校验文件。
