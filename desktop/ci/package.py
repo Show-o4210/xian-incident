@@ -25,7 +25,8 @@ else:
 with zipfile.ZipFile(archive, "a") as z:
     z.write("LICENSE")
     z.write("README.md")
-with zipfile.ZipFile(archive) as z:
+# ditto can store UTF-8 paths without the ZIP UTF-8 flag.
+with zipfile.ZipFile(archive, metadata_encoding="utf-8" if mac else None) as z:
     assert exe.relative_to("dist").as_posix() in z.namelist()
     assert z.testzip() is None
 print(archive, archive.stat().st_size)
