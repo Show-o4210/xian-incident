@@ -11,7 +11,15 @@
 | Windows x64 / macOS Apple Silicon | [桌面版 v1.1.0](https://github.com/Show-o4210/xian-incident/releases/tag/v1.1.0) | [desktop](desktop/) |
 | Android 10 及以上 | [Android v0.2.1 预览版 APK](https://github.com/Show-o4210/xian-incident/releases/download/android-v0.2.1/Xian-Incident-Android-v0.2.1.apk) | [android](android/) |
 
+## Android 实机演示
+
 **手机上怎么抓？** 允许悬浮窗并确认共享整个屏幕。单击悬浮球冻结搜查，双击切换连续监控，长按结束共享。绿环亮起时，画面停稳约 0.8 秒就会自动画圈。暂停监控仍保留共享会话。[查看权限、使用方法与限制](android/README.md)
+
+<p align="center">
+  <img src="docs/android-bilibili.gif" width="340" alt="Pixel 6 在哔哩哔哩搜索结果页滚动，停稳后自动圈出搜索框、视频标题和封面里的蒋介石，并将分散的同音字连起来">
+  <br>
+  <em>Pixel 6 实录 · 搜索框里的抓到了，封面里的也没放过。</em>
+</p>
 
 ## 桌面版
 
@@ -103,7 +111,7 @@ py -3.14 -m venv .venv
 本项目的原创源代码及原创文档采用 [MIT License](LICENSE) 开源许可证。版权所有 © 2026 Show-o4210。
 
 - PySide6 / Qt 等第三方依赖仍遵循其各自的许可证；分发便携版时须同时遵守所包含第三方组件的授权及分发要求。有关 Qt for Python 的许可信息，请参阅 [官方文档](https://doc.qt.io/qtforpython-6/)，MIT 许可证不会取代这些第三方许可证。
-- `docs/preview.gif` 中的哔哩哔哩搜索页面录屏及其他第三方素材不属于本项目的 MIT 授权范围，其权利归相应权利人所有。
+- `docs/preview.gif` 和 `docs/android-bilibili.gif` 中的哔哩哔哩搜索页面录屏及其他第三方素材不属于本项目的 MIT 授权范围，其权利归相应权利人所有。
 
 ## 自动构建
 
