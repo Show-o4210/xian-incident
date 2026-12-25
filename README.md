@@ -4,7 +4,16 @@
   <img src="docs/cover.png" width="680" alt="无处不在的蒋介石：标题里的蒋介石被整组圈出，Windows 记事本里的讲、介、石也被红圈连起来。">
 </p>
 
-在 Windows 或 Apple Silicon Mac 的主屏幕上寻找「蒋介石」，包括潜伏在「讲解诗」里的那一位。
+在电脑和手机上寻找「蒋介石」，包括潜伏在「讲解诗」里的那一位。
+
+| 平台 | 下载 | 源码 |
+| --- | --- | --- |
+| Windows x64 / macOS Apple Silicon | [桌面版 v1.1.0](https://github.com/Show-o4210/xian-incident/releases/tag/v1.1.0) | [desktop](desktop/) |
+| Android 10 及以上 | [Android v0.2.1 预览版 APK](https://github.com/Show-o4210/xian-incident/releases/download/android-v0.2.1/Xian-Incident-Android-v0.2.1.apk) | [android](android/) |
+
+**手机上怎么抓？** 允许悬浮窗并确认共享整个屏幕。单击悬浮球冻结搜查，双击切换连续监控，长按结束共享。绿环亮起时，画面停稳约 0.8 秒就会自动画圈。暂停监控仍保留共享会话。[查看权限、使用方法与限制](android/README.md)
+
+## 桌面版
 
 画面静止约 0.65 秒后，程序在本机用 Windows 中文 OCR 或 Apple Vision 读取文字，再用不同颜色的手绘圈和连线标出每组命中。多圈组合按阅读顺序编号。标注不拦截点击，约 5.5 秒后消失。
 
@@ -30,19 +39,19 @@
 
 ```sh
 python3.14 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install -r desktop/requirements.txt
 ./启动.command
 ```
 
 首次点击「开始抓捕」或「冻结」时，请按提示在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许相应的应用，然后退出并重新打开。源码运行与打包应用可能需要分别授权。使用 Control + Option + F 冻结或返回，快捷键冲突时可直接点按钮。
 
-Mac 版通过 ScreenCaptureKit 截取主屏，使用 Apple Vision 在本机识别中文。识别结果与 Windows 可能不同。运行 `.venv/bin/python verify.py` 可用合成图片和模拟截屏测试，无需录屏权限。
+Mac 版通过 ScreenCaptureKit 截取主屏，使用 Apple Vision 在本机识别中文。识别结果与 Windows 可能不同。运行 `.venv/bin/python desktop/verify.py` 可用合成图片和模拟截屏测试，无需录屏权限。
 
 在 Mac 上构建本地应用并自检（未进行 Developer ID 签名或公证）：
 
 ```sh
 .venv/bin/python -m pip install pyinstaller==6.22.3
-.venv/bin/python build_release.py
+.venv/bin/python desktop/build_release.py
 dist/西安事变.app/Contents/MacOS/西安事变 --self-test
 ```
 
@@ -52,7 +61,7 @@ dist/西安事变.app/Contents/MacOS/西安事变 --self-test
 
 ```powershell
 py -3.14 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r desktop/requirements.txt
 .\启动.cmd
 ```
 
@@ -83,11 +92,11 @@ py -3.14 -m venv .venv
 
 ## 构建 Windows 便携版
 
-在已安装项目依赖的虚拟环境中安装 PyInstaller 6.21.0，运行 `python build_release.py`。生成目录为 `dist/西安事变`。可使用 `西安事变.exe --self-test` 运行合成图片识别自检，成功时退出码为 0。
+在已安装项目依赖的虚拟环境中安装 PyInstaller 6.21.0，运行 `python desktop/build_release.py`。生成目录为 `dist/西安事变`。可使用 `西安事变.exe --self-test` 运行合成图片识别自检，成功时退出码为 0。
 
 ## 测试
 
-运行 `.\.venv\Scripts\python.exe verify.py`。测试使用合成图和模拟截屏，会短暂显示窗口和标注。
+运行 `.\.venv\Scripts\python.exe desktop/verify.py`。测试使用合成图和模拟截屏，会短暂显示窗口和标注。
 
 ## 开源许可证
 
@@ -97,6 +106,8 @@ py -3.14 -m venv .venv
 - `docs/preview.gif` 中的哔哩哔哩搜索页面录屏及其他第三方素材不属于本项目的 MIT 授权范围，其权利归相应权利人所有。
 
 ## 自动构建
+
+[Android CI](https://github.com/Show-o4210/xian-incident/actions/workflows/android.yml) 在安卓源码或工作流变更时运行单元测试和 Release 构建。安卓使用独立的 android-v 标签和本地签名。
 
 [Desktop CI](https://github.com/Show-o4210/xian-incident/actions/workflows/desktop.yml) 在主分支和 PR 上运行 Windows x64 与 macOS arm64 测试并打包。Windows 云端机器缺少中文 OCR 或微软雅黑时，CI 会明确提示跳过中文 OCR 用例与打包自检，仍运行匹配与界面测试。发布前请在具备中文 OCR 的 Windows 上运行完整测试和便携版自检。
 

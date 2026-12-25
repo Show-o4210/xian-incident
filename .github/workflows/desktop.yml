@@ -34,14 +34,15 @@ jobs:
           python-version: '3.14'
           architecture: ${{ matrix.arch }}
           cache: pip
+          cache-dependency-path: desktop/requirements.txt
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt pyinstaller==${{ matrix.installer }}
+        run: python -m pip install -r desktop/requirements.txt pyinstaller==${{ matrix.installer }}
       - name: Regression tests
-        run: python verify.py --ci
+        run: python desktop/verify.py --ci
       - name: Build native app
-        run: python build_release.py
+        run: python desktop/build_release.py
       - name: Test packaged app and archive
-        run: python ci/package.py
+        run: python desktop/ci/package.py
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.target }}
