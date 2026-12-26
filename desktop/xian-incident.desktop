@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=西安事变
+Name[en]=Xian Incident
+Comment=识别屏幕上的「蒋介石」谐音梗并圈出来
+Comment[en]=Finds puns on your screen and circles them
+Exec=xian-incident
+Icon=xian-incident
+Terminal=false
+Categories=Utility;
+Keywords=OCR;screen;chinese;谐音;圈字;讲解石;
+StartupNotify=false
+StartupWMClass=xian-incident
+SingleMainWindow=true

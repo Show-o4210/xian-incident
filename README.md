@@ -9,6 +9,7 @@
 | 平台 | 下载 | 源码 |
 | --- | --- | --- |
 | Windows x64 / macOS Apple Silicon | [桌面版 v1.1.0](https://github.com/Show-o4210/xian-incident/releases/tag/v1.1.0) | [desktop](desktop/) |
+| Linux x86_64 / KDE Plasma 6（实验性） | 从源码运行 | [desktop](desktop/) |
 | Android 10 及以上 | [Android v0.2.1 预览版 APK](https://github.com/Show-o4210/xian-incident/releases/download/android-v0.2.1/Xian-Incident-Android-v0.2.1.apk) | [android](android/) |
 
 ## Android 实机演示
@@ -23,7 +24,7 @@
 
 ## 桌面版
 
-画面静止约 0.65 秒后，程序在本机用 Windows 中文 OCR 或 Apple Vision 读取文字，再用不同颜色的手绘圈和连线标出每组命中。多圈组合按阅读顺序编号。标注不拦截点击，约 5.5 秒后消失。
+画面静止约 0.65 秒后，程序在本机用 Windows 中文 OCR、Apple Vision 或 Tesseract（Linux）读取文字，再用不同颜色的手绘圈和连线标出每组命中。多圈组合按阅读顺序编号。标注不拦截点击，约 5.5 秒后消失。
 
 ![周末计划中的讲、介、石被连起来，接着在长江三峡的搜索结果里发现两组谐音](docs/preview.gif)
 
@@ -61,6 +62,44 @@ Mac 版通过 ScreenCaptureKit 截取主屏，使用 Apple Vision 在本机识�
 .venv/bin/python -m pip install pyinstaller==6.22.3
 .venv/bin/python desktop/build_release.py
 dist/西安事变.app/Contents/MacOS/西安事变 --self-test
+```
+
+## Linux / KDE Plasma 6（实验性）
+
+需要 KDE Plasma 6（KWin）、Python 3.10+ 和 Tesseract 中文 OCR；仓库已内置 `desktop/tessdata/chi_sim.traineddata` 作为模型后备，只需安装 `tesseract-ocr` 本体即可。程序通过 KWin 的 ScreenShot2 DBus 接口截取主屏，用 Tesseract 在本机识别中文，全局快捷键通过 KGlobalAccel 注册（默认 **Ctrl + Alt + F**）。Wayland 会话已实测，X11 会话与 GNOME 等其它桌面未作适配。
+
+KDE 下四个识别通道（原图 1×、原图 1.5×、绿色通道 1.5×、缩小 0.65×）与局部复查按 CPU 核数并行执行，每个 Tesseract 进程最多 2 个 OpenMP 线程，OCR 输入直接使用灰度图。识别结果与串行一致，实测满屏文字时全屏识别从约 21 秒降到约 5–6 秒。
+
+```sh
+sudo apt install tesseract-ocr            # Debian / Ubuntu
+python3 -m venv .venv
+.venv/bin/python -m pip install -r desktop/requirements.txt
+./启动.sh
+```
+
+运行后主屏右上角出现悬浮栏，默认待机，用法与 Windows 版一致。若 Ctrl + Alt + F 已被占用，可在「系统设置 → 键盘 → 快捷键」中修改本程序的快捷键，或直接点悬浮栏的「冻结搜查」。在 Wayland 分数缩放下，标注位置按 KWin 截图返回的实际缩放比例换算。测试可在没有显示器的环境中运行：
+
+```sh
+QT_QPA_PLATFORM=offscreen .venv/bin/python desktop/verify.py
+```
+
+### 装进 KDE 应用菜单
+
+```sh
+./desktop/install_linux.sh                # 装到 ~/.local，不需要 root
+./desktop/install_linux.sh --autostart    # 同时设为开机自启
+./desktop/install_linux.sh --uninstall    # 卸载
+```
+
+安装会把启动包装器写进 `~/.local/bin`，桌面项和图标写进 `~/.local/share`，随后在应用菜单或 KRunner 搜「西安事变」即可启动；窗口图标与 Wayland app id（`xian-incident`）由程序自己声明。
+
+想要不依赖虚拟环境的独立包，可以先用 PyInstaller 构建，再按独立包安装：
+
+```sh
+.venv/bin/python -m pip install pyinstaller==6.22.3
+.venv/bin/python desktop/build_linux.py
+./desktop/install_linux.sh --bundle          # 安装 dist/xian-incident 到 ~/.local/opt
+.venv/bin/python desktop/ci/package_linux.py # 可选：打包成可分发 tar.gz 到 dist/
 ```
 
 ## Windows 从源码运行

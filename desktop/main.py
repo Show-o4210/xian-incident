@@ -1,4 +1,5 @@
 import asyncio
+import os
 from collections import defaultdict, deque
 from threading import Event
 import sys
@@ -9,13 +10,18 @@ from functools import lru_cache
 from concurrent.futures import ThreadPoolExecutor
 
 from PySide6.QtCore import Qt, QPointF, QRectF, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPen, QFont, QImage, QPixmap
+from PySide6.QtGui import QColor, QPainter, QPen, QFont, QImage, QPixmap, QIcon
 from PySide6.QtWidgets import QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QComboBox, QSpinBox, QPlainTextEdit, QSplitter, QScrollArea
 from PIL import ImageGrab, Image, ImageChops
 from pypinyin import lazy_pinyin
 MAC = sys.platform == 'darwin'
+LINUX = sys.platform.startswith('linux')
+RESOURCE_BASE = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+APP_ID = 'xian-incident'
 if MAC:
     import macos
+elif LINUX:
+    import linux
 else:
     from ctypes.wintypes import POINT, MSG
     from winrt.windows.media.ocr import OcrEngine
@@ -34,6 +40,8 @@ INKS = ('#ff3038', '#00b9ed', '#ff9617', '#a076ff',
 def platform_style(css):
     if MAC:
         return css.replace('Microsoft YaHei UI', 'PingFang SC').replace('Segoe UI', 'Helvetica Neue')
+    if LINUX:
+        return css.replace('Microsoft YaHei UI', 'Noto Sans CJK SC').replace('Segoe UI', 'Noto Sans')
     return css
 
 
@@ -248,9 +256,11 @@ def blocks(path):
     return boxes
 
 
-async def recognize(im, scale=1):
+async def recognize(im, scale=1, threads=1):
     if MAC:
         return await macos.recognize(im, scale)
+    if LINUX:
+        return await linux.recognize(im, scale, threads)
     engine = OcrEngine.try_create_from_language(Language('zh-Hans-CN'))
     if not engine:
         raise RuntimeError('缺少 Windows 简体中文 OCR')
@@ -282,6 +292,8 @@ SAMPLE_SECONDS = .15
 def capture():
     if MAC:
         return macos.capture()
+    if LINUX:
+        return linux.capture()
     frame = ImageGrab.grab(include_layered_windows=True)
     pt = POINT()
     if ctypes.windll.user32.GetPhysicalCursorPos(ctypes.byref(pt)):
@@ -393,33 +405,72 @@ def fused_words(batches,mode=0):
     return words,regions
 
 
+CPU = max(1, os.cpu_count() or 1)
+
+
+def recognize_passes(passes, cancel):
+    """Run (label, image, scale) OCR passes; KDE/Linux uses parallel Tesseract processes."""
+    async def run():
+        workers = max(1, min(len(passes), CPU))
+        # Tesseract's OpenMP scaling saturates early; >2 threads per pass adds
+        # contention instead of speed once all 4 passes run at once.
+        threads = max(1, min(2, CPU // workers))
+        sem = asyncio.Semaphore(workers)
+
+        async def one(image, scale):
+            async with sem:
+                if cancel.is_set():
+                    return []
+                return await recognize(image, scale, threads)
+
+        return await asyncio.gather(*(one(image, scale) for _, image, scale in passes))
+    return asyncio.run(run())
+
+
 def read_screen(im,mode,cancel,notify):
     readings,batches,labels = Readings(),[],[]
     green = im.getchannel('G')
-    for label,source,scale in [('原图 1×',im,1),('原图 1.5×',im,1.5),
-                               ('绿色通道 1.5×',green,1.5),('缩小 0.65×',im,.65)]:
-        notify('正在识别 · '+label)
-        chars = asyncio.run(recognize(source,scale))
-        if cancel.is_set():
-            return []
+    passes = [('原图 1×',im,1),('原图 1.5×',im,1.5),
+              ('绿色通道 1.5×',green,1.5),('缩小 0.65×',im,.65)]
+    if LINUX:
+        notify('正在识别 · 4 个通道并行')
+        results = recognize_passes(passes, cancel)
+    else:
+        results = []
+        for label,source,scale in passes:
+            notify('正在识别 · '+label)
+            if cancel.is_set():
+                return []
+            results.append(asyncio.run(recognize(source, scale)))
+    if cancel.is_set():
+        return []
+    for (label,_,_),chars in zip(passes,results):
         batches.append(chars)
         labels.append(label)
     words,regions = fused_words(batches,mode)
     if regions:
         notify('局部复查中…')
+        jobs = []
         for x,y,r,b in regions[:8]:
-            if cancel.is_set():
-                return []
             x,y = max(0,x),max(0,y)
             area = (x,y,min(r,im.width),min(b,im.height))
             # Normalize big display text as well as enlarging small print.
             zoom = min(3,max(.4,80/(b-y)))
             for label,source,scale in [('局部原图',im,zoom),('局部绿色通道',green,2)]:
+                jobs.append((f"{label} {scale:.2f}×",source.crop(area),scale,x,y))
+        if LINUX:
+            local_results = recognize_passes([(l,s,sc) for l,s,sc,_,_ in jobs], cancel)
+        else:
+            local_results = []
+            for _,source,scale,_,_ in jobs:
                 if cancel.is_set():
                     return []
-                local = asyncio.run(recognize(source.crop(area),scale))
-                labels.append(f"{label} {scale:.2f}×")
-                batches.append([(c,u+x,v+y,h,row,w,i) for c,u,v,h,row,w,i in local])
+                local_results.append(asyncio.run(recognize(source, scale)))
+        if cancel.is_set():
+            return []
+        for (label,_,_,x,y),local in zip(jobs,local_results):
+            labels.append(label)
+            batches.append([(c,u+x,v+y,h,row,w,i) for c,u,v,h,row,w,i in local])
         words,_ = fused_words(batches,mode)
     for label,chars in zip(labels,batches):
         readings.record(label,chars)
@@ -443,8 +494,9 @@ def read_screen(im,mode,cancel,notify):
 def scan(mode, previous, cancel, notify):
     notify('等待画面静止 · 0.65 秒')
     im = capture()
-    # Allow small desktop animations on macOS. Recheck each matched glyph below.
-    motion_limit = .01 if MAC else .001
+    # Allow small desktop animations on macOS and KDE (pets, widgets, clocks).
+    # Each matched glyph is rechecked for movement below.
+    motion_limit = .01 if (MAC or LINUX) else .001
     anchor = im.convert('L')
     since = time.monotonic()
     while not cancel.wait(SAMPLE_SECONDS):
@@ -547,7 +599,7 @@ def draw_group(p, boxes, scale, seconds, color):
             p.setPen(Qt.NoPen)
             p.setBrush(color)
             p.drawEllipse(tag)
-            font = QFont('Helvetica Neue' if MAC else 'Segoe UI')
+            font = QFont('Helvetica Neue' if MAC else 'Noto Sans CJK SC' if LINUX else 'Segoe UI')
             font.setPixelSize(12)
             font.setBold(True)
             p.setFont(font)
@@ -571,12 +623,18 @@ class Overlay(QWidget):
             self.setAttribute(Qt.WA_MacAlwaysShowToolWindow)
         self.timer = QTimer(self, interval=16)
         self.timer.timeout.connect(self.tick)
+        self.frame_scale = None
 
     def reveal(self, boxes):
         self.setGeometry(QApplication.primaryScreen().geometry())
         self.boxes = boxes
         self.start = time.monotonic()
-        self.show()
+        if LINUX:
+            # Wayland clamps full-screen-sized ordinary windows short of the
+            # screen edge, so cover the whole screen explicitly.
+            self.showFullScreen()
+        else:
+            self.show()
         self.timer.start(16)
         self.update()
 
@@ -601,7 +659,10 @@ class Overlay(QWidget):
         p = QPainter(self)
         elapsed = time.monotonic()-self.start
         p.setOpacity(1-ease((elapsed-5)/.5))
-        draw(p,self.boxes,1/self.devicePixelRatioF(),elapsed)
+        # KWin reports the logical-to-physical scale of its capture. Qt can
+        # round fractional scaling, so prefer the capture's own ratio.
+        scale = 1/self.frame_scale if self.frame_scale else 1/self.devicePixelRatioF()
+        draw(p,self.boxes,scale,elapsed)
         p.end()
 
 
@@ -704,7 +765,10 @@ class FrozenView(QWidget):
         ratio = self.devicePixelRatioF()
         w,h = self.frame.width(),self.frame.height()
         native = abs(self.width()*ratio-w)<=1 and abs(self.height()*ratio-h)<=1
-        scale = 1/ratio if native else min(self.width()/w,self.height()/h)
+        if abs(self.width()*ratio-w)<=1:
+            scale = 1/ratio
+        else:
+            scale = min(self.width()/w,self.height()/h)
         p.fillRect(self.rect(),Qt.black)
         if not native:
             p.translate((self.width()-w*scale)/2,(self.height()-h*scale)/2)
@@ -881,8 +945,13 @@ class Monitor(QWidget):
         self.overlay = Overlay()
         self.frozen = FrozenView()
         self.frozen.dismissed.connect(self.unfreeze)
-        self.hotkey = macos.register(self.freeze_now) if MAC else ctypes.windll.user32.RegisterHotKey(
-            ctypes.c_void_p(int(self.winId())),0x5849,0x4003,ord('F'))
+        if MAC:
+            self.hotkey = macos.register(self.freeze_now)
+        elif LINUX:
+            self.hotkey = linux.register(self.freeze_now)
+        else:
+            self.hotkey = ctypes.windll.user32.RegisterHotKey(
+                ctypes.c_void_p(int(self.winId())),0x5849,0x4003,ord('F'))
         self.freeze = QPushButton(('冻结搜查  ⌃⌥F' if MAC else '冻结搜查  Ctrl+Alt+F') if self.hotkey else '冻结搜查')
         self.freeze.setToolTip('立即锁定主屏，按 Esc 返回' if self.hotkey else '快捷键被占用，请点击按钮')
         self.freeze.setStyleSheet('background:#176351')
@@ -910,7 +979,7 @@ class Monitor(QWidget):
 
     def start_panel(self):
         self.panel.show()
-        if MAC:
+        if MAC or LINUX:
             return
         for window in (self,self.panel):
             if not ctypes.windll.user32.SetWindowDisplayAffinity(ctypes.c_void_p(int(window.winId())),0x11):
@@ -918,7 +987,7 @@ class Monitor(QWidget):
                 self.panel.details.setText('详情 !')
 
     def nativeEvent(self,event_type,message):
-        if MAC:
+        if MAC or LINUX:
             return super().nativeEvent(event_type,message)
         msg = MSG.from_address(int(message))
         if msg.message == 0x0312 and msg.wParam == 0x5849:  # WM_HOTKEY
@@ -932,7 +1001,7 @@ class Monitor(QWidget):
             return
         if self.overlay.isVisible():
             self.overlay.stop()
-            if not MAC:
+            if not MAC and not LINUX:
                 ctypes.windll.dwmapi.DwmFlush()
         try:
             im = capture()
@@ -1079,6 +1148,8 @@ class Monitor(QWidget):
         self.previous = im
         selected = merge_readings(readings)
         groups = [blocks(path) for path in selected]
+        scale = im.info.get('scale')
+        self.overlay.frame_scale = float(scale) if scale else None
         self.status.setText(f'{"监控中" if self.run.isChecked() else "单次完成"} · {elapsed:.2f} 秒')
         self.hit.setText(f'{self.mode.currentText()}  /  命中 {len(groups)} 组')
         summary = describe_hits(readings,selected)
@@ -1132,7 +1203,7 @@ class Monitor(QWidget):
         self.closing = True
         self.timer.stop()
         self.cancel.set()
-        if MAC and self.hotkey:
+        if (MAC or LINUX) and self.hotkey:
             self.hotkey()
         elif self.hotkey:
             ctypes.windll.user32.UnregisterHotKey(ctypes.c_void_p(int(self.winId())),0x5849)
@@ -1153,6 +1224,8 @@ def self_test(app):
             return 2
         if MAC:
             sample = macos.sample_image('讲解当地石材',48)
+        elif LINUX:
+            sample = linux.sample_image('讲解当地石材',48)
         else:
             sample = Image.new('RGB',(950,160),'white')
             font = ImageFont.truetype(os.path.join(os.environ['WINDIR'],'Fonts','msyh.ttc'),48)
@@ -1170,6 +1243,14 @@ def self_test(app):
 if __name__ == '__main__':
     from PySide6.QtCore import QLockFile, QDir
     app = QApplication(sys.argv)
+    app.setApplicationName(APP_ID)
+    app.setApplicationDisplayName('西安事变')
+    if LINUX:
+        app.setDesktopFileName(APP_ID)
+        icon = QIcon(os.path.join(RESOURCE_BASE, 'assets', APP_ID + '.png'))
+        if not icon.isNull():
+            app.setWindowIcon(icon)
+        linux.configure(app.primaryScreen().name())
     if '--self-test' in sys.argv:
         sys.exit(self_test(app))
     lock = QLockFile(QDir.tempPath()+'/xian-ocr-tray.lock')
