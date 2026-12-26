@@ -4,12 +4,14 @@ app = QApplication([])
 def sample_image(text,size):
     if MAC:
         return macos.sample_image(text,size)
+    if LINUX:
+        return linux.sample_image(text,size)
     im = Image.new('RGB',(950,160),'white')
     ImageDraw.Draw(im).text((30,30),text,font=ImageFont.truetype('msyh.ttc',size),fill='black')
     return im
 
 skip_zh = False
-if not MAC and '--ci' in sys.argv:
+if not MAC and not LINUX and '--ci' in sys.argv:
     import os
     from pathlib import Path
     skip_zh = not (OcrEngine.is_language_supported(Language('zh-Hans-CN')) and
@@ -140,7 +142,7 @@ black = Image.new('RGB',base.size,'black')
 frames = iter([white,black,white])
 main.capture = lambda: next(frames,white)
 start = time.monotonic()
-async def fake_ocr(im,scale):
+async def fake_ocr(im,scale,threads=1):
     assert time.monotonic()-start >= .93
     main.capture = lambda: black
     return near
