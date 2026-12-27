@@ -33,6 +33,14 @@ if LINUX:
             assert send.call_count == count and sleep.call_count == count - 1
     print('PASS: retry KWin cancellations only')
 
+    with patch.object(linux.sys, 'frozen', True, create=True):
+        with patch.dict(linux.os.environ, {'LD_LIBRARY_PATH': '/bundle'}, clear=True):
+            assert 'LD_LIBRARY_PATH' not in linux._system_env()
+            linux.os.environ['LD_LIBRARY_PATH_ORIG'] = '/custom/system'
+            assert linux._system_env()['LD_LIBRARY_PATH'] == '/custom/system'
+            assert linux.os.environ['LD_LIBRARY_PATH'] == '/bundle'
+    print('PASS: restore host libraries for external Linux tools')
+
 skip_zh = False
 if not MAC and not LINUX and '--ci' in sys.argv:
     import os

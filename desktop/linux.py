@@ -166,6 +166,17 @@ def _capture_once():
 
 # ---------------------------------------------------------------- Tesseract OCR
 
+def _system_env():
+    """Keep PyInstaller's private libraries out of system OCR and font tools."""
+    env = os.environ.copy()
+    if getattr(sys, 'frozen', False):
+        if 'LD_LIBRARY_PATH_ORIG' in env:
+            env['LD_LIBRARY_PATH'] = env['LD_LIBRARY_PATH_ORIG']
+        else:
+            env.pop('LD_LIBRARY_PATH', None)
+    return env
+
+
 def _tesseract():
     exe = os.environ.get('XIAN_TESSERACT') or shutil.which('tesseract')
     if not exe:
@@ -190,7 +201,8 @@ def _ocr(im, scale=1, threads=1):
            '-c', 'tessedit_create_tsv=1', '-c', 'tessedit_create_txt=0']
     if os.path.isfile(os.path.join(TESSDATA, 'chi_sim.traineddata')):
         cmd += ['--tessdata-dir', TESSDATA]
-    env = dict(os.environ, OMP_THREAD_LIMIT=str(max(1, int(threads or 1))))
+    env = _system_env()
+    env['OMP_THREAD_LIMIT'] = str(max(1, int(threads or 1)))
     proc = subprocess.run(cmd, input=buf.getvalue(), capture_output=True, env=env, timeout=30)
     if proc.returncode != 0:
         err = proc.stderr.decode('utf-8', 'replace').strip()[-300:]
@@ -228,7 +240,7 @@ async def recognize(im, scale=1, threads=1):
 def font_file():
     try:
         out = subprocess.run(['fc-match', '-f', '%{file}', 'Noto Sans CJK SC'],
-                             capture_output=True, text=True, timeout=5)
+                             capture_output=True, text=True, env=_system_env(), timeout=5)
         path = out.stdout.strip()
         if out.returncode == 0 and path and os.path.isfile(path):
             return path
