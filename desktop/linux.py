@@ -90,6 +90,17 @@ def _read_exact(fd, count, timeout=10.0):
 
 
 def capture():
+    """抓取一帧。KWin 偶尔瞬时取帧失败返回 Error.Cancelled（输出重配、翻页超时等），短重试。"""
+    for attempt in range(3):
+        try:
+            return _capture_once()
+        except RuntimeError as exc:
+            if 'Cancelled' not in str(exc) or attempt == 2:
+                raise
+            time.sleep(0.15)
+
+
+def _capture_once():
     """通过 org.kde.KWin.ScreenShot2 抓取主屏原生分辨率帧（RGBA/BGRA 原始缓冲），返回 PIL RGB 图像。
 
     hide-caller-windows 默认开启，KWin 会隐藏本进程自己的窗口（悬浮条、监控窗）。

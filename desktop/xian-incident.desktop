@@ -11,5 +11,6 @@ Terminal=false
 Categories=Utility;
 Keywords=OCR;screen;chinese;谐音;圈字;讲解石;
 StartupNotify=false
+X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2
 StartupWMClass=xian-incident
 SingleMainWindow=true

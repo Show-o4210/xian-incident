@@ -68,6 +68,8 @@ dist/西安事变.app/Contents/MacOS/西安事变 --self-test
 
 需要 KDE Plasma 6（KWin）、Python 3.10+ 和 Tesseract 中文 OCR；仓库已内置 `desktop/tessdata/chi_sim.traineddata` 作为模型后备，只需安装 `tesseract-ocr` 本体即可。程序通过 KWin 的 ScreenShot2 DBus 接口截取主屏，用 Tesseract 在本机识别中文，全局快捷键通过 KGlobalAccel 注册（默认 **Ctrl + Alt + F**）。Wayland 会话已实测，X11 会话与 GNOME 等其它桌面未作适配。
 
+截图授权：KWin 6.6.x / 6.7.x 等版本会检查调用方是否在 `.desktop` 中声明了 `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`，并要求 `Exec=` 的第一个词（绝对路径）解析后等于调用进程的 `/proc/<pid>/exe`。`install_linux.sh` 生成的桌面项已带该字段：独立包的 `Exec` 直接指向 `~/.local/opt/xian-incident/xian-incident`；源码版用 `~/.local/opt/xian-incident/runtime/bin/python`（`.venv` 解释器的副本）作 `Exec`，只给这份副本授权，**不给系统 Python 解释器授权**。在启用检查的 KWin 上，直接跑 `.venv/bin/python desktop/main.py` 会被拒绝为 `org.kde.KWin.ScreenShot2.Error.NoAuthorized`，请改用应用菜单、`~/.local/bin/xian-incident` 或独立包启动。本机实测环境为 Plasma 6.8.4 / KWin 6.8.4（该版本不检查）；检查逻辑按 KWin 6.6.4 源码核对。
+
 KDE 下四个识别通道（原图 1×、原图 1.5×、绿色通道 1.5×、缩小 0.65×）与局部复查按 CPU 核数并行执行，每个 Tesseract 进程最多 2 个 OpenMP 线程，OCR 输入直接使用灰度图。识别结果与串行一致，实测满屏文字时全屏识别从约 21 秒降到约 5–6 秒。
 
 ```sh
@@ -91,7 +93,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python desktop/verify.py
 ./desktop/install_linux.sh --uninstall    # 卸载
 ```
 
-安装会把启动包装器写进 `~/.local/bin`，桌面项和图标写进 `~/.local/share`，随后在应用菜单或 KRunner 搜「西安事变」即可启动；窗口图标与 Wayland app id（`xian-incident`）由程序自己声明。
+安装会把启动包装器写进 `~/.local/bin`、桌面项和图标写进 `~/.local/share`、程序运行目录写进 `~/.local/opt/xian-incident`（源码版为专属解释器副本，独立包为程序本体），随后在应用菜单或 KRunner 搜「西安事变」即可启动；窗口图标与 Wayland app id（`xian-incident`）由程序自己声明。桌面项 `Exec` 指向实际运行的可执行文件而不是包装脚本，以满足 KWin 的截图授权检查。
 
 想要不依赖虚拟环境的独立包，可以先用 PyInstaller 构建，再按独立包安装：
 

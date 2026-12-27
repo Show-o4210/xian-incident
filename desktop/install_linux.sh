@@ -54,6 +54,17 @@ fi
 
 mkdir -p "$BIN" "$APPS"
 
+# KWin 的 ScreenShot2 权限检查（6.6 / 6.7 等版本）要求调用方的 /proc/<pid>/exe
+# 等于某个声明了 X-KDE-DBUS-Restricted-Interfaces 的 .desktop 里 Exec 的第一个词。
+# 因此桌面项的 Exec 要指向真正会运行的那个可执行文件：独立包用自身二进制，
+# 源码版用 ~/.local/opt 下专属于本程序的解释器副本，不给系统 Python 授权。
+exec_quote() {
+  case "$1" in
+    *[[:space:]]*) printf '"%s"' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 if [ "$bundle" = 1 ]; then
   BUNDLE=$ROOT/dist/$APP
   if [ ! -x "$BUNDLE/$APP" ]; then
@@ -63,6 +74,7 @@ if [ "$bundle" = 1 ]; then
   rm -rf "$OPT"
   mkdir -p "$OPT"
   cp -a "$BUNDLE/." "$OPT/"
+  EXEC=$(exec_quote "$OPT/$APP")
   cat > "$BIN/$APP" <<EOF
 #!/bin/sh
 exec "$OPT/$APP" "\$@"
@@ -73,10 +85,16 @@ else
     echo "未找到 $PY 或 desktop/main.py；请先按 README 创建 .venv 并安装依赖" >&2
     exit 1
   fi
+  rm -rf "$OPT"
+  mkdir -p "$OPT/runtime/bin"
+  cp --remove-destination "$(readlink -f "$PY")" "$OPT/runtime/bin/python"
+  cp "$ROOT/.venv/pyvenv.cfg" "$OPT/runtime/pyvenv.cfg"
+  ln -s "$ROOT/.venv/lib" "$OPT/runtime/lib"
+  EXEC="$(exec_quote "$OPT/runtime/bin/python") $(exec_quote "$ROOT/desktop/main.py")"
   cat > "$BIN/$APP" <<EOF
 #!/bin/sh
 cd "$ROOT" || exit 1
-exec "$PY" "$ROOT/desktop/main.py" "\$@"
+exec "$OPT/runtime/bin/python" "$ROOT/desktop/main.py" "\$@"
 EOF
 fi
 chmod 755 "$BIN/$APP"
@@ -89,11 +107,7 @@ for size in 16 24 32 48 64 128 256; do
   fi
 done
 
-EXEC_FIELD=$BIN/$APP
-case $EXEC_FIELD in
-  *[[:space:]]*) EXEC_LINE="Exec=\"$EXEC_FIELD\"" ;;
-  *) EXEC_LINE="Exec=$EXEC_FIELD" ;;
-esac
+EXEC_LINE=$(printf 'Exec=%s' "$EXEC" | sed 's/[&|]/\\&/g')
 sed "s|^Exec=.*|$EXEC_LINE|" "$TEMPLATE" > "$APPS/$APP.desktop"
 chmod 644 "$APPS/$APP.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then

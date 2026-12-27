@@ -765,7 +765,7 @@ class FrozenView(QWidget):
         ratio = self.devicePixelRatioF()
         w,h = self.frame.width(),self.frame.height()
         native = abs(self.width()*ratio-w)<=1 and abs(self.height()*ratio-h)<=1
-        if abs(self.width()*ratio-w)<=1:
+        if native:
             scale = 1/ratio
         else:
             scale = min(self.width()/w,self.height()/h)
