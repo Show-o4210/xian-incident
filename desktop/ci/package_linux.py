@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     (staging / 'dist').mkdir()
     for name in ('LICENSE', 'README.md'):
         shutil.copy2(root / name, staging / name)
+    shutil.copy2(root / 'desktop' / 'tessdata' / 'LICENSE', staging / 'LICENSE-tessdata')
     shutil.copy2(root / 'desktop' / 'install_linux.sh', staging / 'desktop' / 'install_linux.sh')
     shutil.copy2(root / 'desktop' / 'xian-incident.desktop', staging / 'desktop' / 'xian-incident.desktop')
     for icon in (root / 'desktop' / 'assets').glob('xian-incident-*.png'):
@@ -39,4 +40,6 @@ with tarfile.open(archive) as tar:
     names = tar.getnames()
 assert f'{top}/dist/xian-incident/xian-incident' in names
 assert f'{top}/desktop/install_linux.sh' in names
+assert f'{top}/LICENSE-tessdata' in names
+assert f'{top}/dist/xian-incident/_internal/tessdata/chi_sim.traineddata' in names
 print(archive, archive.stat().st_size)

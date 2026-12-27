@@ -89,13 +89,17 @@ def _read_exact(fd, count, timeout=10.0):
     return data
 
 
+class _CaptureCancelled(RuntimeError):
+    """KWin reported a transient ScreenShot2 cancellation."""
+
+
 def capture():
     """抓取一帧。KWin 偶尔瞬时取帧失败返回 Error.Cancelled（输出重配、翻页超时等），短重试。"""
     for attempt in range(3):
         try:
             return _capture_once()
-        except RuntimeError as exc:
-            if 'Cancelled' not in str(exc) or attempt == 2:
+        except _CaptureCancelled:
+            if attempt == 2:
                 raise
             time.sleep(0.15)
 
@@ -106,7 +110,7 @@ def _capture_once():
     hide-caller-windows 默认开启，KWin 会隐藏本进程自己的窗口（悬浮条、监控窗）。
     KWin 在另一个线程写 fd，信号量到达后需按结果里的 stride*height 读满。
     """
-    from jeepney import MessageType, new_method_call
+    from jeepney import HeaderFields, MessageType, new_method_call
     name = _state['screen'] or _fallback_screen()
     r, w = os.pipe()
     try:
@@ -123,6 +127,8 @@ def _capture_once():
             raise
         if reply.header.message_type == MessageType.error:
             text = reply.body[0] if reply.body else 'KWin ScreenShot2 调用失败'
+            if reply.header.fields.get(HeaderFields.error_name) == 'org.kde.KWin.ScreenShot2.Error.Cancelled':
+                raise _CaptureCancelled(str(text))
             raise RuntimeError(str(text))
         body = reply.body[0] if reply.body else {}
         os.close(w)

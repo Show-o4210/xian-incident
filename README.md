@@ -8,11 +8,14 @@
 
 | 平台 | 下载 | 源码 |
 | --- | --- | --- |
-| Windows x64 / macOS Apple Silicon | [桌面版 v1.1.0](https://github.com/Show-o4210/xian-incident/releases/tag/v1.1.0) | [desktop](desktop/) |
-| Linux x86_64 / KDE Plasma 6（实验性） | 从源码运行 | [desktop](desktop/) |
-| Android 10 及以上 | [Android v0.2.1 预览版 APK](https://github.com/Show-o4210/xian-incident/releases/download/android-v0.2.1/Xian-Incident-Android-v0.2.1.apk) | [android](android/) |
+| Windows x64 | [v2.0.0 便携版](https://github.com/Show-o4210/xian-incident/releases/tag/v2.0.0) | [desktop](desktop/) |
+| macOS 14+ · Apple Silicon（实验性） | [v2.0.0 发布页](https://github.com/Show-o4210/xian-incident/releases/tag/v2.0.0) | [desktop](desktop/) |
+| Linux x86_64 · KDE Plasma 6 / Wayland（实验性） | [v2.0.0 安装包](https://github.com/Show-o4210/xian-incident/releases/tag/v2.0.0) | [desktop](desktop/) |
+| Android 10 及以上 | [v2.0.0 正式版 APK](https://github.com/Show-o4210/xian-incident/releases/download/v2.0.0/Xian-Incident-v2.0.0-android.apk) | [android](android/) |
 
 ## Android 实机演示
+
+0.2.1 公开预览版可直接覆盖升级。调试版使用不同签名，无法直接覆盖。
 
 **手机上怎么抓？** 允许悬浮窗并确认共享整个屏幕。单击悬浮球冻结搜查，双击切换连续监控，长按结束共享。绿环亮起时，画面停稳约 0.8 秒就会自动画圈。暂停监控仍保留共享会话。[查看权限、使用方法与限制](android/README.md)
 
@@ -32,7 +35,7 @@
 
 ## Windows 便携版
 
-从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v1.1.0-win-x64.zip`，完整解压后运行 **西安事变.exe**。请保留旁边的 `_internal` 文件夹。便携版自带 Python 运行环境，需要 Windows x64 和系统简体中文 OCR。首次运行默认待机。
+从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 下载 `Xian-Incident-v2.0.0-win-x64.zip`，完整解压后运行 **西安事变.exe**。请保留旁边的 `_internal` 文件夹。便携版自带 Python 运行环境，需要 Windows x64 和系统简体中文 OCR。首次运行默认待机。
 
 - **开始抓捕** 开启连续监控，再点一次暂停。拖动悬浮栏左侧可移动它。
 - **冻结** 或 **Ctrl + Alt + F** 立刻截取主屏，按 **Esc** 返回。
@@ -42,7 +45,7 @@
 
 ## macOS 14 及以上（Apple Silicon，实验性支持）
 
-从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 查看 `Xian-Incident-v1.1.0-macos-arm64.zip` 是否可用，若尚未提供请从源码运行。应用未使用 Developer ID 签名或公证。如系统阻止打开，请从源码运行。
+从 [GitHub Releases](https://github.com/Show-o4210/xian-incident/releases/latest) 查看 `Xian-Incident-v2.0.0-macos-arm64.zip` 是否可用，若尚未提供请从源码运行。应用未使用 Developer ID 签名或公证。如系统阻止打开，请从源码运行。
 
 在项目目录使用原生 arm64 Python 3.14 创建环境。
 
@@ -66,17 +69,29 @@ dist/西安事变.app/Contents/MacOS/西安事变 --self-test
 
 ## Linux / KDE Plasma 6（实验性）
 
-需要 KDE Plasma 6（KWin）、Python 3.10+ 和 Tesseract 中文 OCR；仓库已内置 `desktop/tessdata/chi_sim.traineddata` 作为模型后备，只需安装 `tesseract-ocr` 本体即可。程序通过 KWin 的 ScreenShot2 DBus 接口截取主屏，用 Tesseract 在本机识别中文，全局快捷键通过 KGlobalAccel 注册（默认 **Ctrl + Alt + F**）。Wayland 会话已实测，X11 会话与 GNOME 等其它桌面未作适配。
-
-截图授权：KWin 6.6.x / 6.7.x 等版本会检查调用方是否在 `.desktop` 中声明了 `X-KDE-DBUS-Restricted-Interfaces=org.kde.KWin.ScreenShot2`，并要求 `Exec=` 的第一个词（绝对路径）解析后等于调用进程的 `/proc/<pid>/exe`。`install_linux.sh` 生成的桌面项已带该字段：独立包的 `Exec` 直接指向 `~/.local/opt/xian-incident/xian-incident`；源码版用 `~/.local/opt/xian-incident/runtime/bin/python`（`.venv` 解释器的副本）作 `Exec`，只给这份副本授权，**不给系统 Python 解释器授权**。在启用检查的 KWin 上，直接跑 `.venv/bin/python desktop/main.py` 会被拒绝为 `org.kde.KWin.ScreenShot2.Error.NoAuthorized`，请改用应用菜单、`~/.local/bin/xian-incident` 或独立包启动。本机实测环境为 Plasma 6.8.4 / KWin 6.8.4（该版本不检查）；检查逻辑按 KWin 6.6.4 源码核对。
-
-KDE 下四个识别通道（原图 1×、原图 1.5×、绿色通道 1.5×、缩小 0.65×）与局部复查按 CPU 核数并行执行，每个 Tesseract 进程最多 2 个 OpenMP 线程，OCR 输入直接使用灰度图。识别结果与串行一致，实测满屏文字时全屏识别从约 21 秒降到约 5–6 秒。
+**从发布包安装**　下载 `Xian-Incident-v2.0.0-linux-x86_64.tar.gz`，在原生 KDE Plasma 6 Wayland 会话中使用。需要系统提供 Tesseract 和中文字体。以下依赖安装命令适用于 Debian / Ubuntu。
 
 ```sh
-sudo apt install tesseract-ocr            # Debian / Ubuntu
+sudo apt install tesseract-ocr fonts-noto-cjk
+tar -xzf Xian-Incident-v2.0.0-linux-x86_64.tar.gz
+cd xian-incident-linux-x86_64
+./desktop/install_linux.sh --bundle
+```
+
+从应用菜单或 KRunner 搜索「西安事变」。安装和卸载只涉及当前用户。程序通过 KWin ScreenShot2 截取主屏，用 Tesseract 在本机识别中文。默认的 **Ctrl + Alt + F** 由 KGlobalAccel 注册。X11 和 GNOME 未验证。
+
+**截图授权**　部分 KWin 版本会核对桌面项的截图接口声明和实际运行程序。请通过安装后的入口启动。直接运行 `./启动.sh` 或 `.venv/bin/python desktop/main.py` 可能遇到 `NoAuthorized`。独立包固定使用自身的可执行文件。源码安装会为项目复制一份 Python 解释器，该副本也能运行其他脚本，请仅用它运行可信的项目代码。
+
+KDE 下四个识别通道（原图 1×、原图 1.5×、绿色通道 1.5×、缩小 0.65×）与局部复查按 CPU 核数并行执行，每个 Tesseract 进程最多 2 个 OpenMP 线程，OCR 输入直接使用灰度图。实际速度随处理器、分辨率和文字密度变化。
+
+**从源码安装**　需要 Python 3.10 及以上，在仓库根目录执行。
+
+```sh
+sudo apt install tesseract-ocr fonts-noto-cjk python3-venv   # Debian / Ubuntu
 python3 -m venv .venv
 .venv/bin/python -m pip install -r desktop/requirements.txt
-./启动.sh
+./desktop/install_linux.sh
+~/.local/bin/xian-incident
 ```
 
 运行后主屏右上角出现悬浮栏，默认待机，用法与 Windows 版一致。若 Ctrl + Alt + F 已被占用，可在「系统设置 → 键盘 → 快捷键」中修改本程序的快捷键，或直接点悬浮栏的「冻结搜查」。在 Wayland 分数缩放下，标注位置按 KWin 截图返回的实际缩放比例换算。测试可在没有显示器的环境中运行：
@@ -151,13 +166,14 @@ py -3.14 -m venv .venv
 
 本项目的原创源代码及原创文档采用 [MIT License](LICENSE) 开源许可证。版权所有 © 2026 Show-o4210。
 
+- Linux 随附的简体中文模型 [chi_sim.traineddata](https://github.com/tesseract-ocr/tessdata_fast/blob/87416418657359cb625c412a48b6e1d6d41c29bd/chi_sim.traineddata) 来自 Tesseract 的 tessdata_fast，遵循 [Apache License 2.0](desktop/tessdata/LICENSE)。
 - PySide6 / Qt 等第三方依赖仍遵循其各自的许可证；分发便携版时须同时遵守所包含第三方组件的授权及分发要求。有关 Qt for Python 的许可信息，请参阅 [官方文档](https://doc.qt.io/qtforpython-6/)，MIT 许可证不会取代这些第三方许可证。
 - `docs/preview.gif` 和 `docs/android-bilibili.gif` 中的哔哩哔哩搜索页面录屏及其他第三方素材不属于本项目的 MIT 授权范围，其权利归相应权利人所有。
 
 ## 自动构建
 
-[Android CI](https://github.com/Show-o4210/xian-incident/actions/workflows/android.yml) 在安卓源码或工作流变更时运行单元测试和 Release 构建。安卓使用独立的 android-v 标签和本地签名。
+[Android CI](https://github.com/Show-o4210/xian-incident/actions/workflows/android.yml) 在安卓源码或工作流变更时运行单元测试和 Release 构建。从 v2.0.0 起，Android 使用统一版本标签，发布 APK 在本地签名。
 
-[Desktop CI](https://github.com/Show-o4210/xian-incident/actions/workflows/desktop.yml) 在主分支和 PR 上运行 Windows x64 与 macOS arm64 测试并打包。Windows 云端机器缺少中文 OCR 或微软雅黑时，CI 会明确提示跳过中文 OCR 用例与打包自检，仍运行匹配与界面测试。发布前请在具备中文 OCR 的 Windows 上运行完整测试和便携版自检。
+[Desktop CI](https://github.com/Show-o4210/xian-incident/actions/workflows/desktop.yml) 在主分支和 PR 上运行 Windows x64、macOS arm64 和 Linux x86_64 测试并打包。Windows 云端机器缺少中文 OCR 或微软雅黑时，CI 会明确提示跳过中文 OCR 用例与打包自检，仍运行匹配与界面测试。发布前请在具备中文 OCR 的 Windows 上运行完整测试和便携版自检。
 
-发布时先准备 `docs/releases/vX.Y.Z.md`，再推送对应版本标签。Windows 任务成功后发布 ZIP 与对应的 .sha256 校验文件。Mac 任务通过后再追加 Mac 包及校验文件。
+发布前更新 Android 版本号和 `docs/releases/vX.Y.Z.md`，推送对应标签。Windows 与 Linux 构建通过后创建发布草稿，macOS 构建通过后追加附件。维护者在本地签名并验证 Android APK，上传 APK 和对应的 `.sha256` 文件，核对各端附件后再公开发布。

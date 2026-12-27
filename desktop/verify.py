@@ -10,6 +10,29 @@ def sample_image(text,size):
     ImageDraw.Draw(im).text((30,30),text,font=ImageFont.truetype('msyh.ttc',size),fill='black')
     return im
 
+if LINUX:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from jeepney import HeaderFields, MessageType
+
+    # Match D-Bus error names, even with localized or misleading messages.
+    for error, message, count in [('Cancelled', 'Screenshot got cancelled', 3),
+                                  ('NoAuthorized', 'Cancelled', 1)]:
+        header = SimpleNamespace(message_type=MessageType.error,
+                                 fields={HeaderFields.error_name: 'org.kde.KWin.ScreenShot2.Error.' + error})
+        with patch.object(linux, '_conn') as conn, patch.object(linux, '_fallback_screen', return_value='Virtual-0'), \
+                patch.object(linux.time, 'sleep') as sleep:
+            send = conn.return_value.send_and_get_reply
+            send.return_value = SimpleNamespace(header=header, body=(message,))
+            try:
+                linux.capture()
+            except RuntimeError as exc:
+                assert str(exc) == message
+            else:
+                raise AssertionError('expected KWin error')
+            assert send.call_count == count and sleep.call_count == count - 1
+    print('PASS: retry KWin cancellations only')
+
 skip_zh = False
 if not MAC and not LINUX and '--ci' in sys.argv:
     import os
@@ -239,10 +262,12 @@ print('PASS: transparency, timed hide, single, replay, repeated hits, pause, coo
 # Equal width but shorter window: letterbox the whole frame instead of cropping it.
 crop = FrozenView()
 screen = app.primaryScreen().geometry()
-frame = Image.new('RGB',(screen.width(),screen.height()+80),'white')
+ratio = app.primaryScreen().devicePixelRatio()
+w, h = round(screen.width() * ratio), round(screen.height() * ratio) + 80
+frame = Image.new('RGB',(w,h),'white')
 mark = ImageDraw.Draw(frame)
-mark.rectangle((0,0,screen.width()-1,29),fill=(255,0,0))
-mark.rectangle((0,screen.height()+50,screen.width()-1,screen.height()+79),fill=(0,0,255))
+mark.rectangle((0,0,w-1,29),fill=(255,0,0))
+mark.rectangle((0,h-30,w-1,h-1),fill=(0,0,255))
 crop.open_frame(frame,'等比测试')
 crop.setGeometry(screen)
 app.processEvents()
