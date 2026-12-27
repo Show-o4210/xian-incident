@@ -27,4 +27,11 @@ class MatcherTest {
         assertEquals(listOf("蒋介石","蒋介石"),words(line("蒋介石蒋介石")))
         assertFalse(adjacent(line("讲")[0],line("介",90f)[0]))
     }
+    @Test fun songMeiling(){
+        assertEquals(listOf("宋美龄"),words(line("宋美龄"),true))
+        assertEquals(listOf("松梅零"),words(line("松梅零")))
+        assertTrue(words(line("松梅零"),true).isEmpty())
+        assertEquals(setOf("蒋介石","宋美龄"),words(line("蒋介石和宋美龄"),true).toSet())
+        assertTrue(words(line("龄美宋"),true).isEmpty())
+    }
 }

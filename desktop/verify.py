@@ -63,6 +63,10 @@ def check(s,m):
 assert check('蒋介石',0) and check('江界时',1)
 assert check('强切四',2) and not check('强切四',1)
 assert check('石介蒋',3) and not check('石介蒋',2)
+assert check('宋美龄',0) and check('松梅零',1)
+assert check('颂媒玲',1) and not check('颂媒玲',0)
+assert check('宋飞灵',2) and not check('宋飞灵',1)
+assert check('龄美宋',3) and not check('龄美宋',2)
 
 if not skip_zh:
     for s,expected in [('蒋介石',['蒋介石']),('讲解当地石材',['讲解','石']),('讲解介绍石材',['讲解','石'])]:
@@ -78,6 +82,8 @@ if not skip_zh:
 # Exact words and consecutive homophones survive competing cross-line links.
 def row(text,y=30):
     return [(c,30+24*i,y,22,0,22,i) for i,c in enumerate(text)]
+both = match_all(row('蒋介石和宋美龄'),1)[0]
+assert len(both)==2 and {''.join(a[0] for a in p) for p in both}=={'蒋介石','宋美龄'}
 for text in ('蒋介石','讲解诗'):
     seq = row('蒋介'+text+'介石')
     paths = match_all(seq,1)[0]
