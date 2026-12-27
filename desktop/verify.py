@@ -4,12 +4,14 @@ app = QApplication([])
 def sample_image(text,size):
     if MAC:
         return macos.sample_image(text,size)
+    if LINUX:
+        return linux.sample_image(text,size)
     im = Image.new('RGB',(950,160),'white')
     ImageDraw.Draw(im).text((30,30),text,font=ImageFont.truetype('msyh.ttc',size),fill='black')
     return im
 
 skip_zh = False
-if not MAC and '--ci' in sys.argv:
+if not MAC and not LINUX and '--ci' in sys.argv:
     import os
     from pathlib import Path
     skip_zh = not (OcrEngine.is_language_supported(Language('zh-Hans-CN')) and
@@ -140,7 +142,7 @@ black = Image.new('RGB',base.size,'black')
 frames = iter([white,black,white])
 main.capture = lambda: next(frames,white)
 start = time.monotonic()
-async def fake_ocr(im,scale):
+async def fake_ocr(im,scale,threads=1):
     assert time.monotonic()-start >= .93
     main.capture = lambda: black
     return near
@@ -234,3 +236,19 @@ m.panel.exit_button.click()
 assert m.closing and not m.timer.isActive()
 m.pool.shutdown()
 print('PASS: transparency, timed hide, single, replay, repeated hits, pause, cooldown')
+# Equal width but shorter window: letterbox the whole frame instead of cropping it.
+crop = FrozenView()
+screen = app.primaryScreen().geometry()
+frame = Image.new('RGB',(screen.width(),screen.height()+80),'white')
+mark = ImageDraw.Draw(frame)
+mark.rectangle((0,0,screen.width()-1,29),fill=(255,0,0))
+mark.rectangle((0,screen.height()+50,screen.width()-1,screen.height()+79),fill=(0,0,255))
+crop.open_frame(frame,'等比测试')
+crop.setGeometry(screen)
+app.processEvents()
+shot = crop.grab().toImage()
+top = shot.pixelColor(shot.width()//2,2)
+bottom = shot.pixelColor(shot.width()//2,shot.height()-3)
+assert top.red()>200 and top.green()<60 and bottom.blue()>200 and bottom.green()<60, (top.name(),bottom.name())
+crop.close()
+print('PASS: equal-width shorter window letterboxes instead of cropping the frozen frame')
