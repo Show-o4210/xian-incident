@@ -30,9 +30,14 @@ else:
     from winrt.windows.storage.streams import Buffer
 
 MODES = ['精准', '谐音', '空耳', '魔怔']
-TARGET = '蒋介石'
-SOUNDS = ['jiang', 'jie', 'shi']
-NEAR = ['jiang jin jian qiang xiang', 'jie jia jue qie xie', 'shi si chi zhi']
+TARGETS = [
+    ('蒋介石', ['jiang', 'jie', 'shi'],
+     ['jiang jin jian qiang xiang', 'jie jia jue qie xie', 'shi si chi zhi']),
+    ('宋美龄', ['song', 'mei', 'ling'],
+     ['song zong cong zhong chong seng xiong',
+      'mei fei wei bei pei men mi',
+      'ling lin ning ming qing xing ying jing ting']),
+]
 INKS = ('#ff3038', '#00b9ed', '#ff9617', '#a076ff',
         '#00c67d', '#fa489e', '#347afd', '#a4c623')
 
@@ -60,7 +65,9 @@ def sound(c):
 # GB2312 level 1 is a heuristic for common characters. Familiar variants
 # and deliberately supported homophones need no extra pass.
 RADICALS = frozenset('卩阝氵亻扌忄讠纟钅饣犭礻衤辶灬冫艹宀囗刂彳疒丬爫罒丷亠彡廴巛攵糹訁釒飠卪')
-FAMILIAR = frozenset('蒋蔣介石讲講江姜将將疆僵奖獎酱醬降匠浆界届屆解节節接街结結借阶階杰傑姐诫戒时時十史是事世市式诗詩师師失食实實识識使试試士尸屍示室')
+FAMILIAR = frozenset('蒋蔣介石讲講江姜将將疆僵奖獎酱醬降匠浆界届屆解节節接街结結借阶階杰傑姐诫戒时時十史是事世市式诗詩师師失食实實识識使试試士尸屍示室'
+                   '宋松送颂誦耸聳怂慫讼訟淞嵩菘悚竦崧忪凇鬆每梅妹媒煤眉霉枚玫媚魅昧镁酶莓楣湄嵋寐'
+                   '龄齡零灵靈铃鈴凌玲陵菱岭嶺领領令另伶羚聆翎苓泠瓴囹绫綾棱')
 
 @lru_cache(None)
 def uncommon(c):
@@ -93,15 +100,15 @@ def describe_hits(readings, paths):
     return '\n'.join(lines)
 
 
-def match_all(chars, mode, evidence=None, rejected=None):
+def _match_target(chars, target, sounds, near, mode, evidence, rejected, taken):
     groups = [[], [], []]
     for i, (c, x, y, h, *meta) in enumerate(chars):
-        if not '一' <= c <= '鿿':
+        if i in taken or not '一' <= c <= '鿿':
             continue
         for k in range(3):
-            cost = (0 if c == TARGET[k] else
-                    1 if mode and sound(c) == SOUNDS[k] else
-                    2 if mode >= 2 and sound(c) in NEAR[k].split() else None)
+            cost = (0 if c == target[k] else
+                    1 if mode and sound(c) == sounds[k] else
+                    2 if mode >= 2 and sound(c) in near[k].split() else None)
             if cost is not None:
                 if mode != 3:
                     reason = None
@@ -117,7 +124,6 @@ def match_all(chars, mode, evidence=None, rejected=None):
                 break
     candidates = [''.join(dict.fromkeys(a[0] for _,_,a in g)) or '—' for g in groups]
     locked = []
-    taken = set()
     # Lock phrases before maximizing the number of scattered matches.
     # For each middle, try both possible contiguous pairs, then same-line triples.
     for tier in range(4):
@@ -163,7 +169,7 @@ def match_all(chars, mode, evidence=None, rejected=None):
                 locked.append([chars[i],chars[j],chars[k]])
                 taken.update((i,j,k))
     groups = [[entry for entry in g if entry[0] not in taken] for g in groups]
-    # Unit-capacity flow: source → 蒋 → 介(in/out) → 石 → sink.
+    # Unit-capacity flow: source → first char → second(in/out) → third → sink.
     # Reverse edges let a later group reclaim a closer or indispensable letter.
     source, sink = -1, -2
     graph = defaultdict(list)
@@ -225,7 +231,22 @@ def match_all(chars, mode, evidence=None, rejected=None):
         if not middle[2]:
             a,c = [next(ch for ch,arc in side if not arc[2]) for side in sides]
             paths.append([a,b,c])
-    return locked+paths,total,candidates
+    where = {id(a): i for i, a in enumerate(chars)}
+    for path in paths:
+        taken.update(where[id(a)] for a in path)
+    return locked+paths,total,candidates,taken
+
+
+def match_all(chars, mode, evidence=None, rejected=None):
+    paths, candidates, taken = [], [], set()
+    total = 0
+    for target, sounds, near in TARGETS:
+        found, score, cand, taken = _match_target(
+            chars, target, sounds, near, mode, evidence, rejected, taken)
+        paths += found
+        total += score
+        candidates += cand
+    return paths, total, candidates
 
 
 def match(chars, mode, details=False):
@@ -328,10 +349,13 @@ def same_spot(a,b):
 def priority(path):
     tight = sum(b[6]==a[6]+1 and adjacent(a,b) for a,b in zip(path,path[1:]))
     if tight == 2:
-        if ''.join(a[0] for a in path)==TARGET:
-            return 0
-        if [sound(a[0]) for a in path]==SOUNDS:
-            return 1
+        text = ''.join(a[0] for a in path)
+        readings = [sound(a[0]) for a in path]
+        for target, sounds, near in TARGETS:
+            if text == target:
+                return 0
+            if readings == sounds:
+                return 1
     if tight:
         return 2
     if len({a[4] for a in path})==1 and path[0][6]<path[1][6]<path[2][6]:
@@ -352,23 +376,6 @@ def merge_readings(readings):
 
 def fused_words(batches,mode=0):
     # Align real observations by position, independent of OCR word/line boundaries.
-    columns = [[],[],[]]
-    for chars in batches:
-        for a in chars:
-            c = a[0]
-            if c in TARGET:
-                k = TARGET.index(c)
-            elif mode and c in FAMILIAR and sound(c) in SOUNDS:
-                k = SOUNDS.index(sound(c))
-            else:
-                continue
-            col = columns[k]
-            hit = next((i for i,b in enumerate(col) if same_spot(a,b)),None)
-            if hit is None:
-                col.append(a)
-            elif c == TARGET[k] and col[hit][0] != c:
-                col[hit] = a
-
     def aligned(left,right,steps):
         h = max(left[3],right[3])
         gap = (right[1]-left[1])/steps
@@ -381,27 +388,45 @@ def fused_words(batches,mode=0):
             regions.append(tuple(round(v) for v in
                            (x-5*h,y-1.25*h,x+5*h,y+1.25*h)))
 
-    for b in columns[1]:
-        ends = []
-        for side in (-1,1):
-            choices = []
-            for a in columns[1+side]:
-                left,right = (a,b) if side < 0 else (b,a)
-                if aligned(left,right,1):
-                    gap = abs(a[1]-b[1])
-                    choices.append((abs(gap-b[3])+abs(a[2]-b[2]),a))
-            ends.append(min(choices)[1] if choices else None)
-        if all(ends):
-            words.append([(a[0],a[1],a[2],a[3],0,a[5],i)
-                          for i,a in enumerate((ends[0],b,ends[1]))])
-        elif any(ends):
-            retry(b[1],b[2],b[3])
+    for target, sounds, near in TARGETS:
+        columns = [[],[],[]]
+        for chars in batches:
+            for a in chars:
+                c = a[0]
+                if c in target:
+                    k = target.index(c)
+                elif mode and c in FAMILIAR and sound(c) in sounds:
+                    k = sounds.index(sound(c))
+                else:
+                    continue
+                col = columns[k]
+                hit = next((i for i,b in enumerate(col) if same_spot(a,b)),None)
+                if hit is None:
+                    col.append(a)
+                elif c == target[k] and col[hit][0] != c:
+                    col[hit] = a
 
-    # Missing middle: use both flanks to request a fresh crop, never infer a glyph.
-    for a in columns[0]:
-        for c in columns[2]:
-            if aligned(a,c,2) and not any(same_spot(a,p[0]) and same_spot(c,p[2]) for p in words):
-                retry((a[1]+c[1])/2,(a[2]+c[2])/2,max(a[3],c[3]))
+        for b in columns[1]:
+            ends = []
+            for side in (-1,1):
+                choices = []
+                for a in columns[1+side]:
+                    left,right = (a,b) if side < 0 else (b,a)
+                    if aligned(left,right,1):
+                        gap = abs(a[1]-b[1])
+                        choices.append((abs(gap-b[3])+abs(a[2]-b[2]),a))
+                ends.append(min(choices)[1] if choices else None)
+            if all(ends):
+                words.append([(a[0],a[1],a[2],a[3],0,a[5],i)
+                              for i,a in enumerate((ends[0],b,ends[1]))])
+            elif any(ends):
+                retry(b[1],b[2],b[3])
+
+        # Missing middle: use both flanks to request a fresh crop, never infer a glyph.
+        for a in columns[0]:
+            for c in columns[2]:
+                if aligned(a,c,2) and not any(same_spot(a,p[0]) and same_spot(c,p[2]) for p in words):
+                    retry((a[1]+c[1])/2,(a[2]+c[2])/2,max(a[3],c[3]))
     return words,regions
 
 
@@ -425,6 +450,16 @@ def recognize_passes(passes, cancel):
 
         return await asyncio.gather(*(one(image, scale) for _, image, scale in passes))
     return asyncio.run(run())
+def word_candidates(words):
+    out = []
+    for target, sounds, near in TARGETS:
+        cols = [[], [], []]
+        for p in words:
+            if [sound(a[0]) for a in p] == sounds or ''.join(a[0] for a in p) == target:
+                for i, a in enumerate(p):
+                    cols[i].append(a[0])
+        out += [''.join(dict.fromkeys(c)) or '—' for c in cols]
+    return out
 
 
 def read_screen(im,mode,cancel,notify):
@@ -486,7 +521,7 @@ def read_screen(im,mode,cancel,notify):
         readings.append((score,label,paths,candidates,raw))
     readings.sort(key=lambda e:(-len(e[2]),e[0]))
     if words:
-        readings.append((0,'跨遍对齐及局部复查',words,[''.join(dict.fromkeys(p[i][0] for p in words)) for i in range(3)],
+        readings.append((0,'跨遍对齐及局部复查',words,word_candidates(words),
                          '按位置、字号和间距合并原字或常用同音字'))
     return readings
 
